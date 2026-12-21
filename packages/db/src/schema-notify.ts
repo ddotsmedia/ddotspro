@@ -5,7 +5,7 @@ import { users } from "./schema.js";
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 
 export const notificationKind = pgEnum("notification_kind", [
-  "connection_request", "connection_accepted", "message_request", "job_application", "application_update", "moderation",
+  "connection_request", "connection_accepted", "message_request", "job_application", "application_update", "moderation", "reply", "answer_selected",
 ]);
 export const digestFrequency = pgEnum("digest_frequency", ["off", "daily", "weekly"]);
 

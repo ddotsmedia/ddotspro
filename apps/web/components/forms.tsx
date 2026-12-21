@@ -9,7 +9,7 @@ import type { Dictionary, Locale } from "../lib/i18n";
 type T = { t: Dictionary };
 
 /** Shared form behaviour: one request at a time, and a result that is announced. */
-function useSubmit(t: Dictionary) {
+export function useSubmit(t: Dictionary) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const submit =
@@ -33,7 +33,7 @@ function useSubmit(t: Dictionary) {
   return { busy, submit, status };
 }
 
-function Field(props: { label: string; hint?: string; children: (id: string) => ReactNode }) {
+export function Field(props: { label: string; hint?: string; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
     <div className="flex flex-col gap-1">
@@ -57,7 +57,7 @@ const Check = ({ name, label, ...rest }: { name: string; label: string } & Recor
   </label>
 );
 
-const text = (data: FormData, name: string) => String(data.get(name) ?? "");
+export const text = (data: FormData, name: string) => String(data.get(name) ?? "");
 
 export type AuthMode = "sign-in" | "sign-up";
 
@@ -120,7 +120,7 @@ export function AuthForm({ t, locale, mode }: T & { locale: Locale; mode: AuthMo
   );
 }
 
-export function Composer({ t }: T) {
+export function Composer({ t, community }: T & { community?: string }) {
   const router = useRouter();
   const { busy, submit, status } = useSubmit(t);
   // Kept until a post succeeds, so sending again after a lost reply cannot publish it twice.
@@ -135,6 +135,7 @@ export function Composer({ t }: T) {
       body: text(data, "body"),
       audience: data.get("audience") === "members" ? "members" : "everyone",
       aiAssisted: data.has("aiAssisted"),
+      ...(community && { community }),
     };
     const error = await send("POST", "/posts", body, { "idempotency-key": key.current });
     if (!error) {
@@ -314,54 +315,47 @@ export function ProfileForm({ t, me, home }: T & { me: Me; home: string }) {
   );
 }
 
-export function DeletePost({ t, id, after }: T & { id: string; after?: string | undefined }) {
+/** A button that sends one change, then shows the page as it now is. */
+export function ActionButton(props: {
+  t: Dictionary;
+  label: string;
+  method: "POST" | "PUT" | "DELETE";
+  path: string;
+  body?: object;
+  /** Asked before sending. */
+  question?: string;
+  /** Where to go once it worked. */
+  after?: string | undefined;
+  pressed?: boolean;
+  className?: string;
+}) {
+  const { t, label, method, path, body, question, after, pressed, className = "btn" } = props;
   const router = useRouter();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   return (
     <>
       <button
         type="button"
-        className="min-h-11 text-sm font-semibold text-danger"
+        className={className}
+        aria-pressed={pressed}
+        disabled={busy}
         onClick={async () => {
-          if (!confirm(t.confirmDelete)) return;
-          const failed = await send("DELETE", `/posts/${id}`);
-          if (failed) return setError(t.errors[failed] ?? t.errors.generic);
+          if (question && !confirm(question)) return;
+          setBusy(true);
+          const failed = await send(method, path, body);
+          setBusy(false);
+          setError(failed ? (t.errors[failed] ?? t.errors.generic) : undefined);
+          if (failed) return;
           if (after) router.push(after);
           router.refresh();
         }}
       >
-        {t.deletePost}
+        {label}
       </button>
       <span role="status" className="text-sm text-danger">
         {error}
       </span>
     </>
-  );
-}
-
-export function FollowButton({ t, handle, following }: T & { handle: string; following: boolean }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  return (
-    <div>
-      <button
-        type="button"
-        className={`btn ${following ? "" : "btn-primary"}`}
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          const failed = await send(following ? "DELETE" : "PUT", `/profiles/${handle}/follow`);
-          setBusy(false);
-          setError(failed ? (t.errors[failed] ?? t.errors.generic) : undefined);
-          router.refresh();
-        }}
-      >
-        {following ? t.unfollow : t.follow}
-      </button>
-      <p role="status" className="text-sm text-danger">
-        {error}
-      </p>
-    </div>
   );
 }

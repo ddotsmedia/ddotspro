@@ -5,6 +5,7 @@ import { z } from "zod";
 import { and, desc, eq, lt, or, schema, sql, type Db } from "@relay/db";
 import { decodeCursor, encodeCursor, orderedPair } from "@relay/domain";
 import { notify } from "@relay/notify";
+import { PeopleList, RelationshipView } from "@relay/contracts";
 import { relationship } from "./members.js";
 
 const { blocks, connections, conversations, follows, messages, mutes, profiles } = schema;
@@ -97,6 +98,36 @@ export const socialRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
       await db.update(connections).set({ state: c.requestedBy === viewer ? "withdrawn" : "declined", updatedAt: new Date() }).where(pairWhere(viewer, other));
     }
     return { state: "none" as const };
+  });
+
+  app.get("/v1/people/:handle/relationship", { schema: { params: handleParams, response: { 200: RelationshipView, ...errors } } }, async (req, reply) => {
+    const viewer = await viewerId(req);
+    if (!viewer) return reply.code(401).send({ error: "sign_in_required" });
+    const t = await target(req.params.handle, viewer);
+    if (!t) return reply.code(404).send({ error: "not_found" });
+    const [muted] = await db.select().from(mutes).where(and(eq(mutes.muterId, viewer), eq(mutes.mutedId, t.profile.userId)));
+    return { connection: (await connectionState(viewer, t.profile.userId)).state, isMuted: Boolean(muted) };
+  });
+
+  const person = { handle: profiles.handle, name: profiles.displayName };
+
+  app.get("/v1/network/connections", { schema: { response: { 200: PeopleList, ...errors } } }, async (req, reply) => {
+    const viewer = await viewerId(req);
+    if (!viewer) return reply.code(401).send({ error: "sign_in_required" });
+    const items = await db.select(person).from(connections)
+      .innerJoin(profiles, sql`${profiles.userId} = case when ${connections.userLow} = ${viewer} then ${connections.userHigh} else ${connections.userLow} end`)
+      .where(and(eq(connections.state, "accepted"), or(eq(connections.userLow, viewer), eq(connections.userHigh, viewer))))
+      .orderBy(profiles.displayName).limit(500);
+    return { items };
+  });
+
+  /** Only the people this member blocked. Being blocked by someone is never shown. */
+  app.get("/v1/me/blocks", { schema: { response: { 200: PeopleList, ...errors } } }, async (req, reply) => {
+    const viewer = await viewerId(req);
+    if (!viewer) return reply.code(401).send({ error: "sign_in_required" });
+    const items = await db.select(person).from(blocks).innerJoin(profiles, eq(profiles.userId, blocks.blockedId))
+      .where(eq(blocks.blockerId, viewer)).orderBy(profiles.displayName).limit(500);
+    return { items };
   });
 
   app.get("/v1/network/requests", { schema: { response: { 200: z.object({ items: z.array(z.object({ userId: z.string(), handle: z.string(), name: z.string(), note: z.string().nullable(), createdAt: z.string() })) }), ...errors } } }, async (req, reply) => {

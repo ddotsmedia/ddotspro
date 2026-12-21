@@ -40,7 +40,7 @@ const people = [
   },
 ] as const;
 
-const { follows, posts, profiles, users } = schema;
+const { companies, companyStaff, follows, jobs, posts, profiles, users } = schema;
 const { db, pool } = createDb();
 const auth = createAuth(db);
 const ids: string[] = [];
@@ -56,8 +56,20 @@ for (const { name, email, profile, post } of people) {
   }
   ids.push(id);
 }
-const [leila, noor] = ids;
+const [leila, noor, priya] = ids;
 const [already] = await db.select().from(follows).where(and(eq(follows.followerId, leila!), eq(follows.followeeId, noor!)));
 if (!already) await db.insert(follows).values({ followerId: leila!, followeeId: noor! });
+const [company] = await db.insert(companies).values({
+  slug: "harbour-books", name: "Harbour Books", industry: "Accounting", location: "Dubai, UAE", website: "https://example.com",
+  about: "An invented accounting firm for local work.", verification: "verified",
+}).onConflictDoNothing().returning();
+if (company) {
+  await db.insert(companyStaff).values({ companyId: company.id, userId: priya!, role: "owner" });
+  await db.insert(jobs).values({
+    companyId: company.id, postedBy: priya!, title: "Junior accountant", location: "Dubai, UAE", workMode: "hybrid",
+    description: "Reconcile marketplace payouts and help close the books each month.\n\nThis job is invented.",
+    payMin: 7000, payMax: 9000, payCurrency: "AED", payPeriod: "month", state: "open", publishedAt: new Date(),
+  });
+}
 await pool.end();
 console.log(`Ready: ${people.map((p) => p.email).join(", ")}. The password is in apps/api/src/seed.ts.`);

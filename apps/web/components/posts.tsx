@@ -1,7 +1,8 @@
 import type { FeedPage, PostView } from "@relay/contracts";
 import Link from "next/link";
 import type { Dictionary, Locale } from "../lib/i18n";
-import { DeletePost } from "./forms";
+import { getMe } from "../lib/api";
+import { ActionButton } from "./forms";
 
 const UNITS = [
   ["day", 86_400],
@@ -38,7 +39,9 @@ export function Avatar({ name, large }: { name: string; large?: boolean }) {
 
 type Props = { t: Dictionary; locale: Locale };
 
-export function PostCard({ t, locale, post, full }: Props & { post: PostView; full?: boolean }) {
+export async function PostCard({ t, locale, post, full }: Props & { post: PostView; full?: boolean }) {
+  const me = await getMe();
+  const helpful = `${t.helpful} (${post.helpfulCount})`;
   const home = `/${locale}`;
   const url = `${home}/posts/${post.id}`;
   const Heading = full ? "h1" : "h3";
@@ -72,9 +75,42 @@ export function PostCard({ t, locale, post, full }: Props & { post: PostView; fu
         {post.body}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 text-sm text-muted">
+        {me ? (
+          <ActionButton
+            t={t}
+            label={helpful}
+            method={post.isHelpful ? "DELETE" : "PUT"}
+            path={`/posts/${post.id}/helpful`}
+            pressed={post.isHelpful}
+            className={`min-h-11 font-semibold ${post.isHelpful ? "text-brand underline underline-offset-4" : ""}`}
+          />
+        ) : (
+          <span>{helpful}</span>
+        )}
+        {!full && (
+          <Link href={url} className="inline-flex min-h-11 items-center font-semibold">
+            {t.replies} ({post.replyCount})
+          </Link>
+        )}
+        {post.hasAnswer && <span className="tag">{t.answered}</span>}
+        {post.community && (
+          <Link href={`${home}/networks/${post.community.slug}`} className="link">
+            {locale === "ar" ? post.community.nameAr : post.community.name}
+          </Link>
+        )}
         {post.audience !== "everyone" && <span>{post.audience === "members" ? t.membersOnly : t[post.audience]}</span>}
         {post.aiAssisted && <span>{t.aiLabel}</span>}
-        {post.isMine && <DeletePost t={t} id={post.id} after={full ? home : undefined} />}
+        {post.isMine && (
+          <ActionButton
+            t={t}
+            label={t.deletePost}
+            method="DELETE"
+            path={`/posts/${post.id}`}
+            question={t.confirmDelete}
+            after={full ? home : undefined}
+            className="min-h-11 font-semibold text-danger"
+          />
+        )}
       </div>
     </article>
   );

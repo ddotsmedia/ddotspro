@@ -16,37 +16,21 @@ async function load(props: Props) {
   const page = await open(props);
   const { t, params } = page;
   const mode = AUTH[params.section];
-  const soon = {
-    networks: [t.networks, t.networksSoon],
-    jobs: [t.jobs, t.jobsSoon],
-    messages: [t.messages, t.messagesSoon],
-  }[params.section];
-  if (!mode && !soon) notFound();
+  if (!mode) notFound();
   const titles = {
     "sign-in": t.signIn,
     "sign-up": t.signUp,
   };
-  return { ...page, mode, title: mode ? titles[mode] : soon?.[0], note: soon?.[1] };
+  return { ...page, mode, title: titles[mode] };
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
-  return { title: (await load(props)).title ?? null, robots: { index: false } };
+  return { title: (await load(props)).title, robots: { index: false } };
 }
 
 export default async function Section(props: Props) {
-  const { t, locale, home, mode, title, note } = await load(props);
+  const { t, locale, home, mode, title } = await load(props);
   const me = await getMe();
-
-  if (!mode) {
-    if (!me) redirect(`${home}/sign-in`);
-    return (
-      <section className="card">
-        <h1 className="text-2xl">{title}</h1>
-        <p className="mt-3 font-semibold">{t.notReady}</p>
-        <p className="text-muted">{note}</p>
-      </section>
-    );
-  }
 
   if (me) redirect(home);
   return (

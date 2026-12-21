@@ -4,7 +4,7 @@ import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fas
 import { z } from "zod";
 import { CreatePostBody, FeedPage, FeedQuery, Me, PageQuery, PostView, PublicProfile, UpdateProfileBody, type Audience } from "@relay/contracts";
 import { canSee, decodeCursor, encodeCursor, type FeedCursor } from "@relay/domain";
-import { and, desc, eq, inArray, lt, or, schema, sql, type Db } from "@relay/db";
+import { and, desc, eq, inArray, lt, or, schema, type Db } from "@relay/db";
 import { searchFromEnv, sync, type Kind, type SearchIndex } from "@relay/search";
 import websocket from "@fastify/websocket";
 import { ageCheckRoutes, sandboxProvider } from "./age-check.js";
@@ -12,16 +12,18 @@ import { hiringRoutes } from "./hiring.js";
 import { safetyRoutes } from "./safety.js";
 import { notificationRoutes } from "./notifications.js";
 import { socialRoutes } from "./social.js";
+import { communityRoutes } from "./community.js";
+import { connectedTo, notBlocked, notMuted, readablePost, viewPosts, type FoundPost } from "./posts.js";
 import { workRoutes } from "./work.js";
 import { createAuth, mountAuth, viewerId as sessionViewer } from "./auth.js";
-import { findByHandle, isDuplicate, ownProfile, profileFor, relationship, type ProfileRow, type Relation } from "./members.js";
+import { findByHandle, isDuplicate, ownProfile, profileFor, relationship, type Relation } from "./members.js";
 
 const ErrorBody = z.object({ error: z.string() });
 const errors = { 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 409: ErrorBody };
 const signInFirst = { error: "sign_in_required" };
 const notFound = { error: "not_found" };
 
-const { blocks, connections, follows, idempotencyKeys, posts, profiles, users } = schema;
+const { communities, communityMembers, follows, idempotencyKeys, posts, profiles, users } = schema;
 
 export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" }).withTypeProvider<ZodTypeProvider>();
@@ -38,6 +40,7 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
   app.register(safetyRoutes, { db, viewerId, search });
   // Real providers are added per launch country; the sandbox never runs in production.
   app.register(ageCheckRoutes, { db, viewerId, providers: process.env.NODE_ENV === "production" ? [] : [sandboxProvider()] });
+  app.register(communityRoutes, { db, viewerId });
 
   app.get("/v1/health", async () => ({ ok: true }));
 
@@ -133,23 +136,15 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
     });
   }
 
-  type PostRow = typeof posts.$inferSelect;
-  /** The headline beside a post follows the same privacy setting as the one on the profile. */
-  const viewPost = (p: PostRow, author: ProfileRow, viewer: string | null, isConnected: boolean): PostView => ({
-    id: p.id, authorId: p.authorId, authorName: author.displayName, authorHandle: author.handle,
-    authorHeadline: canSee(author.headlineAudience, author.userId, { userId: viewer }, { isConnected, isBlocked: false }) ? author.headline : null,
-    kind: p.kind, title: p.title, body: p.body, audience: p.audience, aiAssisted: p.aiAssisted,
-    isMine: viewer === p.authorId, createdAt: p.createdAt.toISOString(),
-  });
-
   const olderThan = (cursor: FeedCursor) => {
     const at = new Date(cursor.createdAt);
     return or(lt(posts.createdAt, at), and(eq(posts.createdAt, at), lt(posts.id, cursor.id)))!;
   };
-  const toPage = <R extends { p: PostRow }>(rows: R[], limit: number, view: (row: R) => PostView) => {
-    const last = rows.slice(0, limit).at(-1);
+  const toPage = async (rows: FoundPost[], limit: number, viewer: string | null) => {
+    const shown = rows.slice(0, limit);
+    const last = shown.at(-1);
     return {
-      items: rows.slice(0, limit).map(view),
+      items: await viewPosts(db, shown, viewer),
       nextCursor: rows.length > limit && last ? encodeCursor({ createdAt: last.p.createdAt.toISOString(), id: last.p.id }) : null,
     };
   };
@@ -171,7 +166,7 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
         inArray(posts.audience, all.filter((a) => canSee(a, author.userId, { userId: viewer }, rel))),
         cursor ? olderThan(cursor) : undefined,
       )).orderBy(desc(posts.createdAt), desc(posts.id)).limit(req.query.limit + 1);
-      return toPage(rows, req.query.limit, ({ p }) => viewPost(p, author, viewer, rel.isConnected));
+      return toPage(rows.map(({ p }) => ({ p, author, connected: rel.isConnected })), req.query.limit, viewer);
     },
   );
 
@@ -182,13 +177,8 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
     { schema: { params: idParams, response: { 200: PostView, ...errors } } },
     async (req, reply) => {
       const viewer = await viewerId(req);
-      const [row] = await db.select({ p: posts, author: profiles }).from(posts)
-        .innerJoin(profiles, eq(profiles.userId, posts.authorId))
-        .where(and(eq(posts.id, req.params.id), eq(posts.state, "published"))).limit(1);
-      if (!row) return reply.code(404).send(notFound);
-      const rel = await relationship(db, viewer, row.p.authorId);
-      if (!canSee(row.p.audience, row.p.authorId, { userId: viewer }, rel)) return reply.code(404).send(notFound);
-      return viewPost(row.p, row.author, viewer, rel.isConnected);
+      const found = await readablePost(db, req.params.id, viewer);
+      return found ? (await viewPosts(db, [found], viewer))[0]! : reply.code(404).send(notFound);
     },
   );
 
@@ -228,10 +218,19 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
       };
       const earlier = await replay();
       if (earlier) return earlier;
+      const { community, ...content } = req.body;
+      let communityId: string | null = null;
+      if (community) {
+        const [joined] = await db.select({ id: communities.id }).from(communities)
+          .innerJoin(communityMembers, and(eq(communityMembers.communityId, communities.id), eq(communityMembers.userId, actor)))
+          .where(eq(communities.slug, community));
+        if (!joined) return reply.code(409).send({ error: "join_first" });
+        communityId = joined.id;
+      }
       try {
         const view = await db.transaction(async (tx) => {
-          const [row] = await tx.insert(posts).values({ authorId: actor, ...req.body }).returning();
-          const out = viewPost(row!, author, actor, false);
+          const [row] = await tx.insert(posts).values({ authorId: actor, communityId, ...content }).returning();
+          const out = (await viewPosts(tx, [{ p: row!, author, connected: false }], actor))[0]!;
           if (typeof key === "string" && key) {
             await tx.insert(idempotencyKeys).values({
               actorId: actor, action: "create_post", key, requestDigest: digest, responseStatus: 201, responseBody: JSON.stringify(out),
@@ -259,27 +258,22 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
       let cursor;
       try { cursor = decodeCursor(req.query.cursor); } catch { return reply.code(400).send({ error: "invalid_cursor" }); }
       const followed = db.select({ id: follows.followeeId }).from(follows).where(eq(follows.followerId, actor));
-      const blockedOut = db.select({ id: blocks.blockedId }).from(blocks).where(eq(blocks.blockerId, actor));
-      const blockedIn = db.select({ id: blocks.blockerId }).from(blocks).where(eq(blocks.blockedId, actor));
-      const muted = db.select({ id: schema.mutes.mutedId }).from(schema.mutes).where(eq(schema.mutes.muterId, actor));
-      const connected = sql<boolean>`exists (select 1 from ${connections} where ${connections.state} = 'accepted'
-        and ${connections.userLow} = least(${posts.authorId}, ${actor}::uuid)
-        and ${connections.userHigh} = greatest(${posts.authorId}, ${actor}::uuid))`;
       const conds = [
         eq(posts.state, "published"),
         inArray(posts.audience, ["everyone", "members"]),
-        sql`${posts.authorId} not in (${blockedOut}) and ${posts.authorId} not in (${blockedIn}) and ${posts.authorId} not in (${muted})`,
+        notBlocked(actor, posts.authorId)!,
+        notMuted(actor)!,
       ];
       if (req.query.tab === "following") conds.push(or(eq(posts.authorId, actor), inArray(posts.authorId, followed))!);
       if (cursor) conds.push(olderThan(cursor));
       const rows = await db
-        .select({ p: posts, author: profiles, connected })
+        .select({ p: posts, author: profiles, connected: connectedTo(actor, posts.authorId) })
         .from(posts)
         .innerJoin(profiles, eq(profiles.userId, posts.authorId))
         .where(and(...conds))
         .orderBy(desc(posts.createdAt), desc(posts.id))
         .limit(req.query.limit + 1);
-      return toPage(rows, req.query.limit, (r) => viewPost(r.p, r.author, actor, r.connected));
+      return toPage(rows, req.query.limit, actor);
     },
   );
 

@@ -6,7 +6,7 @@ export const CompanyRole = z.enum(["owner", "admin", "recruiter", "editor"]);
 export const CreateCompanyBody = z.object({
   slug: CompanySlug,
   name: z.string().trim().min(1).max(120),
-  website: z.url().max(300).optional(),
+  website: z.url({ protocol: /^https?$/ }).max(300).optional(),
   industry: z.string().trim().max(80).optional(),
   location: z.string().trim().max(120).optional(),
   about: z.string().trim().max(5_000).optional(),
