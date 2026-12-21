@@ -8,6 +8,7 @@ import { and, desc, eq, inArray, lt, or, schema, sql, type Db } from "@relay/db"
 import { searchFromEnv, sync, type Kind, type SearchIndex } from "@relay/search";
 import websocket from "@fastify/websocket";
 import { hiringRoutes } from "./hiring.js";
+import { safetyRoutes } from "./safety.js";
 import { notificationRoutes } from "./notifications.js";
 import { socialRoutes } from "./social.js";
 import { workRoutes } from "./work.js";
@@ -33,6 +34,7 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
   app.register(socialRoutes, { db, viewerId });
   app.register(notificationRoutes, { db, viewerId });
   app.register(hiringRoutes, { db, viewerId });
+  app.register(safetyRoutes, { db, viewerId, search });
 
   app.get("/v1/health", async () => ({ ok: true }));
 

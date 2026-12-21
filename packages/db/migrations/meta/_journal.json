@@ -50,6 +50,20 @@
       "when": 1797839584586,
       "tag": "0006_hiring_work_samples",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797839740666,
+      "tag": "0007_safety",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797839741455,
+      "tag": "0008_audit_log_append_only",
+      "breakpoints": true
     }
   ]
 }
