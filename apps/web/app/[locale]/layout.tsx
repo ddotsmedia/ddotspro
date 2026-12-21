@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import "../globals.css";
 import { LanguageLink, NavLink, SignOut, ThemeToggle } from "../../components/shell";
-import { getMe } from "../../lib/api";
+import { getMe, getNotifications } from "../../lib/api";
 import { dirOf, getDictionary, isLocale } from "../../lib/i18n";
 
 type Props = { params: Promise<{ locale: string }> };
@@ -24,7 +24,8 @@ export default async function Layout({ children, params }: Props & { children: R
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = getDictionary(locale);
-  const [me, jar] = await Promise.all([getMe(), cookies()]);
+  const [me, jar, news] = await Promise.all([getMe(), cookies(), getNotifications()]);
+  const unread = news?.unread ?? 0;
   const theme = jar.get("relay_theme")?.value;
   const home = `/${locale}`;
 
@@ -56,6 +57,29 @@ export default async function Layout({ children, params }: Props & { children: R
               <span className="font-display text-xl font-bold tracking-tight">Relay</span>
             </Link>
             <div className="ms-auto flex flex-wrap items-center gap-2 py-1 sm:order-last">
+              {me && (
+                <Link
+                  href={`${home}/notifications`}
+                  className="relative grid size-11 place-items-center rounded-xl"
+                  aria-label={unread ? `${t.notifications} (${unread})` : t.notifications}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                    <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" strokeWidth="2" strokeLinejoin="round" />
+                    <path d="M10 21h4" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                  {unread > 0 && <span className="absolute end-2 top-2 size-2.5 rounded-full bg-danger" />}
+                </Link>
+              )}
+              <Link
+                href={`${home}/search`}
+                aria-label={t.search}
+                className="grid size-11 place-items-center rounded-xl"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" strokeWidth="2" />
+                  <path d="M16.5 16.5 21 21" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </Link>
               <LanguageLink locale={locale} label={t.language} />
               <ThemeToggle label={t.theme} />
               {me ? (

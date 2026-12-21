@@ -29,6 +29,62 @@
       "when": 1797836908683,
       "tag": "0003_web_app",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797839226026,
+      "tag": "0004_network_messaging",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797839443776,
+      "tag": "0005_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797839584586,
+      "tag": "0006_hiring_work_samples",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797839740666,
+      "tag": "0007_safety",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797839741455,
+      "tag": "0008_audit_log_append_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797839891320,
+      "tag": "0009_age_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797840073654,
+      "tag": "0010_communities",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797840312053,
+      "tag": "0011_reviews",
+      "breakpoints": true
     }
   ]
 }

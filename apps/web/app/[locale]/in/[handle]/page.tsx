@@ -2,7 +2,7 @@ import type { FeedPage, PublicProfile } from "@relay/contracts";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FollowButton } from "../../../../components/forms";
+import { PersonActions } from "../../../../components/people";
 import { Avatar, PostList } from "../../../../components/posts";
 import { apiGet, getMe } from "../../../../lib/api";
 import { open, type PageProps } from "../../../../lib/page";
@@ -65,9 +65,6 @@ export default async function Profile(props: Props) {
           )}
           {profile.openToWork && <span className="tag mt-2 inline-block">{t.openToWork}</span>}
         </div>
-        {me && !asGuest && !profile.isMe && (
-          <FollowButton t={t} handle={profile.handle} following={profile.isFollowing} />
-        )}
         {profile.isMe && (
           <div className="flex flex-wrap gap-2">
             <Link href={`${path}?as=guest`} className="btn">
@@ -76,8 +73,23 @@ export default async function Profile(props: Props) {
             <Link href={`${home}/me/edit`} className="btn btn-primary">
               {t.editProfile}
             </Link>
+            <Link href={`${home}/me/applications`} className="btn">
+              {t.myApplications}
+            </Link>
+            <Link href={`${home}/me/work-samples`} className="btn">
+              {t.workSamples}
+            </Link>
+            <Link href={`${home}/me/companies`} className="btn">
+              {t.myCompanies}
+            </Link>
+            {me?.isModerator && (
+              <Link href={`${home}/moderation`} className="btn">
+                {t.moderation}
+              </Link>
+            )}
           </div>
         )}
+        {me && !asGuest && !profile.isMe && <PersonActions t={t} home={home} profile={profile} />}
       </section>
       {profile.about && (
         <section className="card">

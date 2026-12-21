@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, or, schema, sql, type Db } from "@relay/db";
+import { and, eq, ne, or, schema, sql, type Db } from "@relay/db";
 import { canSee, orderedPair, type Relationship } from "@relay/domain";
 import type { PublicProfile } from "@relay/contracts";
 
@@ -33,6 +33,7 @@ export async function relationship(db: Db, viewer: string | null, other: string)
 export function profileFor(p: ProfileRow, viewer: string | null, rel: Relation): PublicProfile {
   const v = { userId: viewer };
   return {
+    userId: p.userId,
     handle: p.handle,
     displayName: p.displayName,
     headline: canSee(p.headlineAudience, p.userId, v, rel) ? p.headline : null,
@@ -44,9 +45,11 @@ export function profileFor(p: ProfileRow, viewer: string | null, rel: Relation):
   };
 }
 
+/** Suspended members are not shown to anyone. */
 export async function findByHandle(db: Db, handle: string) {
-  const [row] = await db.select().from(profiles).where(eq(sql`lower(${profiles.handle})`, handle.toLowerCase())).limit(1);
-  return row;
+  const [row] = await db.select({ p: profiles }).from(profiles).innerJoin(users, eq(users.id, profiles.userId))
+    .where(and(eq(sql`lower(${profiles.handle})`, handle.toLowerCase()), ne(users.state, "suspended"))).limit(1);
+  return row?.p;
 }
 
 const slug = (name: string) =>

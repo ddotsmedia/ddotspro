@@ -12,8 +12,21 @@ export async function apiGet<T>(path: string): Promise<T | null> {
     cache: "no-store",
   });
   if (res.ok) return res.json() as Promise<T>;
-  if ([400, 401, 404].includes(res.status)) return null;
+  if ([400, 401, 403, 404].includes(res.status)) return null;
   throw new Error(`The API answered ${res.status}`);
 }
+
+export type Notifications = {
+  unread: number;
+  items: {
+    id: string;
+    kind: string;
+    subjectId: string | null;
+    read: boolean;
+    createdAt: string;
+    actor: { handle: string; name: string } | null;
+  }[];
+};
+export const getNotifications = cache(() => apiGet<Notifications>("/v1/notifications"));
 
 export const getMe = cache(() => apiGet<Me>("/v1/me"));

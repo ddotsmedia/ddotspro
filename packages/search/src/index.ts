@@ -20,7 +20,7 @@ export async function buildDoc(db: Db, kind: Kind, id: string): Promise<SearchDo
   switch (kind) {
     case "person": {
       const [r] = await db.select({ p: profiles, state: users.state }).from(profiles).innerJoin(users, eq(users.id, profiles.userId)).where(eq(profiles.userId, id)).limit(1);
-      if (!r || r.state !== "active") return null;
+      if (!r || r.state === "suspended" || r.state === "deleted") return null;
       const extra = [r.p.headlineAudience === "everyone" ? r.p.headline : null, r.p.locationAudience === "everyone" ? r.p.location : null];
       return { id, kind, title: r.p.displayName, text: extra.filter(Boolean).join(" · "), ownerId: id, url: `/in/${r.p.handle}` };
     }

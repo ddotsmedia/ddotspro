@@ -12,7 +12,9 @@ const remember = (name: string, value: string) => {
 };
 
 export function NavLink({ href, children }: { href: string; children: ReactNode }) {
-  const current = usePathname() === href;
+  const path = usePathname();
+  // The home link is a prefix of every page, so only an exact match counts for it.
+  const current = path === href || (href.split("/").length > 2 && path.startsWith(`${href}/`));
   return (
     <Link
       href={href}

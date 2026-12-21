@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -12,6 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { communities } from "./schema-community.js";
 
 /** Milliseconds, the precision of a JavaScript Date, so a feed cursor matches its row exactly. */
 const createdAt = () => timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow();
@@ -130,6 +132,7 @@ export const posts = pgTable(
     kind: postKind("kind").notNull().default("post"),
     state: postState("state").notNull().default("published"),
     audience: audience("audience").notNull().default("everyone"),
+    communityId: uuid("community_id").references((): AnyPgColumn => communities.id, { onDelete: "set null" }),
     title: text("title"),
     body: text("body").notNull(),
     /** Set by the author when AI helped write it; shown as a label and filterable. */
@@ -142,6 +145,7 @@ export const posts = pgTable(
   },
   (t) => [
     index("posts_author_created_idx").on(t.authorId, t.createdAt.desc(), t.id.desc()),
+    index("posts_community_idx").on(t.communityId, t.createdAt.desc(), t.id.desc()),
     index("posts_created_idx").on(t.createdAt.desc(), t.id.desc()),
     check("posts_body_length", sql`char_length(${t.body}) between 1 and 10000`),
   ],
@@ -235,3 +239,9 @@ export const verifications = pgTable("verifications", {
   updatedAt: updatedAt(),
 });
 export * from "./schema-work.js";
+export * from "./schema-social.js";
+export * from "./schema-notify.js";
+export * from "./schema-hiring.js";
+export * from "./schema-safety.js";
+export * from "./schema-age.js";
+export * from "./schema-community.js";

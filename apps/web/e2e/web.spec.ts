@@ -9,6 +9,16 @@ const signIn = async (page: Page, email = "leila@example.com") => {
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 };
 
+const join = async (page: Page, name: string) => {
+  await page.goto("/en/sign-up");
+  await page.getByLabel("Full name").fill(name);
+  await page.getByLabel("Email").fill(`member-${crypto.randomUUID()}@example.com`);
+  await page.getByLabel("Password", { exact: true }).fill("a-long-test-password");
+  await page.getByLabel("I am 18 or older").check();
+  await page.getByRole("main").getByRole("button", { name: "Join Relay" }).click();
+  await expect(page.getByText("Nothing here yet.")).toBeVisible();
+};
+
 const expectAccessible = async (page: Page) => {
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -64,18 +74,238 @@ test("a member edits their profile", async ({ page }) => {
 });
 
 test("a new member joins, follows someone and sees their posts", async ({ page }) => {
-  await page.goto("/en/sign-up");
-  await page.getByLabel("Full name").fill("Test Joiner");
-  await page.getByLabel("Email").fill(`joiner-${Date.now()}@example.com`);
-  await page.getByLabel("Password", { exact: true }).fill("a-long-test-password");
-  await page.getByLabel("I am 18 or older").check();
-  await page.getByRole("main").getByRole("button", { name: "Join Relay" }).click();
-  await expect(page.getByText("Nothing here yet.")).toBeVisible();
+  await join(page, "Test Joiner");
   await page.goto("/en/in/noor-aziz");
   await page.getByRole("button", { name: "Follow", exact: true }).click();
   await expect(page.getByRole("button", { name: "Unfollow" })).toBeVisible();
   await page.goto("/en");
   await expect(page.getByRole("link", { name: /reconcile a refund/ })).toBeVisible();
+});
+
+test("a question gets a reply, and the asker selects it", async ({ page, browser }) => {
+  await signIn(page);
+  await page.goto("/en/networks/accounting");
+  await page.getByRole("button", { name: /^(Join|Leave)$/ }).waitFor();
+  if (await page.getByRole("button", { name: "Join" }).isVisible())
+    await page.getByRole("button", { name: "Join" }).click();
+  const title = `Test question ${Date.now()}`;
+  await page.getByText("Share something").click();
+  await page.getByLabel("What is it?").selectOption("question");
+  await page.getByLabel("Title (optional)").fill(title);
+  await page.getByLabel("Text").fill("How is this done?");
+  await page.getByRole("button", { name: "Publish" }).click();
+  await page.getByRole("link", { name: title }).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+
+  const helper = await (await browser.newContext()).newPage();
+  await signIn(helper, "noor@example.com");
+  await helper.goto(page.url());
+  await helper.getByLabel("Your reply").fill("Match each payout line first.");
+  await helper.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(helper.getByText("Match each payout line first.")).toBeVisible();
+  await helper.getByRole("button", { name: "Helpful (0)" }).click();
+  await expect(helper.getByRole("button", { name: "Helpful (1)" })).toHaveAttribute("aria-pressed", "true");
+  await expect(helper.getByRole("button", { name: "Select this answer" })).toHaveCount(0);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Select this answer" }).click();
+  await expect(page.getByText("Selected by the asker")).toBeVisible();
+  await expectAccessible(page);
+  await helper.context().close();
+
+  await page.goto(`/en/search?q=${encodeURIComponent(title)}`);
+  await expect(page.getByRole("link", { name: title })).toBeVisible();
+});
+
+test("a member applies for a job once", async ({ page }) => {
+  await page.goto("/en/jobs");
+  await page.getByRole("link", { name: "Junior accountant" }).click();
+  await expect(page.getByText("Verified employer")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in to apply" })).toBeVisible();
+  const job = page.url();
+
+  await join(page, "Test Applicant");
+  await page.goto(job);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText("Your application was sent.")).toBeVisible();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText("You have already applied for this job.")).toBeVisible();
+});
+
+test("a new company's first job waits for review", async ({ page }) => {
+  await signIn(page, "noor@example.com");
+  await page.goto("/en/me/companies");
+  const slug = `test-${Date.now()}`;
+  await page.getByLabel("Company name").fill("Test Company");
+  await page.getByLabel("Page address").fill(slug);
+  await page.getByRole("button", { name: "Create a company page" }).click();
+  await page.getByRole("link", { name: "Post a job" }).click();
+  await page.getByLabel("Job title").fill("Bookkeeper");
+  await page.getByLabel("Description").fill("Keep the books in order for a small shop.");
+  await page.getByLabel("Location").fill("Sharjah");
+  await page.getByLabel("Lowest pay").fill("5000");
+  await page.getByLabel("Highest pay").fill("4000");
+  await page.getByLabel("Currency code").fill("aed");
+  await page.getByRole("button", { name: "Post a job" }).click();
+  await expect(page.getByText("The highest pay must be at least the lowest pay.")).toBeVisible();
+  await page.getByLabel("Highest pay").fill("6000");
+  await page.getByRole("button", { name: "Post a job" }).click();
+  await expect(page.getByRole("link", { name: "Bookkeeper" })).toBeVisible();
+  await expect(page.getByText("In review")).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("a message waits for consent, then arrives live", async ({ page, browser }) => {
+  const other = await (await browser.newContext()).newPage();
+  const name = `Test Receiver ${Date.now()}`;
+  await join(other, name);
+  await other.getByRole("link", { name: "Me", exact: true }).click();
+  await expect(other.getByRole("heading", { level: 1, name })).toBeVisible();
+  await join(page, "Test Writer");
+  await page.goto(other.url());
+
+  await page.getByRole("link", { name: "Message", exact: true }).click();
+  await page.getByLabel("Your message").fill("Hello, may I ask about your work?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("link", { name: /Waiting for an answer/ }).click();
+  await expect(page.getByText("They have not accepted your request yet.")).toBeVisible();
+
+  await other.reload();
+  await other.getByRole("link", { name: "Notifications (1)" }).click();
+  await expectAccessible(other);
+  await other.getByRole("link", { name: "wants to talk with you" }).click();
+  await expect(other.getByText("Hello, may I ask about your work?")).toBeVisible();
+  await expect(other.getByLabel("Your message")).toHaveCount(0);
+  await other.getByRole("button", { name: "Accept" }).click();
+  await other.getByLabel("Your message").fill("Yes, of course.");
+  await other.getByRole("button", { name: "Send" }).click();
+  // Arrives without a reload.
+  await expect(page.getByText("Yes, of course.")).toBeVisible();
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  await other.context().close();
+});
+
+test("two members connect, and a block ends it", async ({ page, browser }) => {
+  const other = await (await browser.newContext()).newPage();
+  await join(other, `Test Contact ${Date.now()}`);
+  await other.getByRole("link", { name: "Me", exact: true }).click();
+  await expect(other.getByRole("link", { name: "Edit profile" })).toBeVisible();
+  await join(page, "Test Connector");
+  await page.goto(other.url());
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel request" })).toBeVisible();
+
+  await other.goto("/en/connections");
+  await expectAccessible(other);
+  await other.getByRole("button", { name: "Accept" }).click();
+  await expect(other.getByRole("heading", { name: "Connections (1)" })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Remove connection" })).toBeVisible();
+  page.on("dialog", (d) => d.accept());
+  await page.getByText("More", { exact: true }).click();
+  await page.getByRole("button", { name: "Block" }).click();
+  await expect(page).toHaveURL(/\/en$/);
+  expect((await page.goto("/en/connections"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { name: "Blocked people" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connections (0)" })).toBeVisible();
+  await other.context().close();
+});
+
+test("an applicant shares a work sample, and only the reviewer opens it", async ({ page, browser }) => {
+  await join(page, "Test Designer");
+  await page.goto("/en/jobs");
+  await page.getByRole("link", { name: "Junior accountant" }).click();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText("Your application was sent.")).toBeVisible();
+  const job = page.url();
+
+  await page.goto("/en/me/work-samples");
+  const title = `Sample ${Date.now()}`;
+  await page.getByLabel("Title").fill(title);
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("link", { name: title }).click();
+  await page
+    .getByLabel("File")
+    .setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
+  await page.getByRole("button", { name: "Upload" }).click();
+  await expect(page.getByText("That file cannot be used.")).toBeVisible();
+  await page
+    .getByLabel("File")
+    .setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 test") });
+  await page.getByRole("button", { name: "Upload" }).click();
+  await expect(page.getByRole("heading", { name: "Version 1" })).toBeVisible();
+  await page.getByText("Share", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByText("Not opened yet.")).toBeVisible();
+  await expectAccessible(page);
+
+  const staff = await (await browser.newContext()).newPage();
+  await signIn(staff, "priya@example.com");
+  await staff.goto(`${job}/applicants`);
+  await staff.getByRole("button", { name: /reviewer/ }).waitFor();
+  const become = staff.getByRole("button", { name: "Make reviewer" });
+  if (await become.isVisible()) await become.click();
+  await expect(staff.getByRole("button", { name: "Remove reviewer" })).toBeVisible();
+  await staff.getByRole("link", { name: "Test Designer" }).last().click();
+  await expectAccessible(staff);
+  const download = staff.waitForEvent("download");
+  await staff.getByRole("link", { name: title }).click();
+  expect((await download).suggestedFilename()).toBe("work-sample-v1.pdf");
+  await staff.getByRole("combobox", { name: "Stage" }).selectOption("interview");
+  await staff.getByLabel("Show this stage to the applicant").check();
+  await staff.getByRole("button", { name: "Save" }).click();
+  await expect(staff.getByText("The applicant sees: Interview")).toBeVisible();
+  await staff.context().close();
+
+  await page.reload();
+  await expect(page.getByText("Opened by Priya Raman")).toBeVisible();
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(page.getByText(/^Stopped/)).toBeVisible();
+  await page.goto("/en/me/applications");
+  await expect(page.getByText("Interview")).toBeVisible();
+});
+
+test("a reported post is removed, and its author can appeal", async ({ page, browser }) => {
+  const author = await (await browser.newContext()).newPage();
+  await join(author, "Test Author");
+  const title = `Test report ${Date.now()}`;
+  await author.getByText("Share something").click();
+  await author.getByLabel("Title (optional)").fill(title);
+  await author.getByLabel("Text").fill("Pay me first");
+  await author.getByRole("button", { name: "Publish" }).click();
+  await author.getByRole("link", { name: title }).click();
+  await expect(author.getByRole("heading", { level: 1, name: title })).toBeVisible();
+
+  const reader = await (await browser.newContext()).newPage();
+  await signIn(reader, "noor@example.com");
+  expect((await reader.goto("/en/moderation"))?.status()).toBe(404);
+  await reader.goto(author.url());
+  await reader.getByText("Report", { exact: true }).click();
+  await reader.getByLabel("What is wrong?").selectOption("scam");
+  await reader.getByRole("button", { name: "Send report" }).click();
+  await expect(reader.getByText("Your report was received.")).toBeVisible();
+  await reader.context().close();
+
+  await signIn(page);
+  await page.goto("/en/moderation");
+  await expectAccessible(page);
+  const item = page.getByRole("article").filter({ hasText: title });
+  await item.getByLabel("Decision").selectOption("remove");
+  await item.getByLabel("Reason").fill("Asks for money");
+  await item.getByRole("button", { name: "Save decision" }).click();
+  await expect(item).toHaveCount(0);
+
+  expect((await author.reload())?.status()).toBe(404);
+  await author.goto("/en/notifications");
+  await author.getByRole("link", { name: "There is a decision about your content or account" }).click();
+  await expect(author.getByText("Asks for money")).toBeVisible();
+  await expectAccessible(author);
+  await author.getByLabel("Why this should change").fill("It was a joke between friends.");
+  await author.getByRole("button", { name: "Send appeal" }).click();
+  await expect(author.getByText("Your appeal is waiting for a decision.")).toBeVisible();
+  await author.context().close();
 });
 
 test("a wrong password is explained in the page language", async ({ page }) => {
@@ -116,9 +346,37 @@ for (const scheme of ["light", "dark"] as const) {
       await expectAccessible(page);
       await expectNoSidewaysScroll(page);
     };
-    for (const path of ["/en", "/ar", "/en/sign-up", "/en/in/noor-aziz"]) await visit(path);
+    for (const path of ["/en", "/ar", "/en/sign-up", "/en/in/noor-aziz", "/en/search?q=accountant", "/ar/search"])
+      await visit(path);
     await signIn(page);
-    for (const path of ["/en", "/ar", "/en?tab=all", "/ar?tab=all", "/en/me/edit", "/ar/me/edit", "/en/jobs"])
+    for (const path of [
+      "/en",
+      "/ar",
+      "/en?tab=all",
+      "/ar?tab=all",
+      "/en/me/edit",
+      "/ar/me/edit",
+      "/en/messages",
+      "/ar/messages",
+      "/ar/messages/new?to=noor-aziz",
+      "/ar/connections",
+      "/en/notifications",
+      "/ar/notifications",
+      "/ar/in/noor-aziz",
+      "/en/jobs",
+      "/ar/jobs",
+      "/en/networks",
+      "/ar/networks",
+      "/ar/networks/accounting",
+      "/ar/company/harbour-books",
+      "/ar/me/companies",
+      "/ar/me/applications",
+      "/ar/me/work-samples",
+      "/ar/me/decisions",
+      "/ar/me/age-check",
+      "/ar/moderation",
+      "/ar/in/leila-nasser",
+    ])
       await visit(path);
   });
 }

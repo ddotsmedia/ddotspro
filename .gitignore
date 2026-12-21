@@ -10,3 +10,4 @@ coverage
 *.tfstate*
 test-results
 playwright-report
+.data

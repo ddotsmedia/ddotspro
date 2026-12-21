@@ -6,7 +6,7 @@ export const CompanyRole = z.enum(["owner", "admin", "recruiter", "editor"]);
 export const CreateCompanyBody = z.object({
   slug: CompanySlug,
   name: z.string().trim().min(1).max(120),
-  website: z.url().max(300).optional(),
+  website: z.url({ protocol: /^https?$/ }).max(300).optional(),
   industry: z.string().trim().max(80).optional(),
   location: z.string().trim().max(120).optional(),
   about: z.string().trim().max(5_000).optional(),
@@ -24,7 +24,11 @@ export const CompanyView = z.object({
   openJobs: z.number().int(),
 });
 
-export const AddStaffBody = z.object({ userId: z.uuid(), role: CompanyRole });
+/** The person, by id or by profile address. */
+export const AddStaffBody = z.union([
+  z.strictObject({ userId: z.uuid(), role: CompanyRole }),
+  z.strictObject({ handle: z.string().max(40), role: CompanyRole }),
+]);
 export const VerificationBody = z.object({ domain: z.string().regex(/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/i).max(253) });
 
 export const CreateJobBody = z

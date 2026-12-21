@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CommunitySlug } from "./community.js";
 
 export const Audience = z.enum(["everyone", "members", "connections", "recruiters", "only_me"]);
 export type Audience = z.infer<typeof Audience>;
@@ -12,6 +13,8 @@ export const CreatePostBody = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   body: z.string().trim().min(1).max(10_000),
   audience: Audience.default("everyone"),
+  /** Slug of a community the author has joined. */
+  community: CommunitySlug.optional(),
   aiAssisted: z.boolean().default(false),
 });
 export type CreatePostBody = z.infer<typeof CreatePostBody>;
@@ -28,6 +31,11 @@ export const PostView = z.object({
   audience: Audience,
   aiAssisted: z.boolean(),
   isMine: z.boolean(),
+  community: z.object({ slug: z.string(), name: z.string(), nameAr: z.string() }).nullable(),
+  replyCount: z.number().int(),
+  helpfulCount: z.number().int(),
+  isHelpful: z.boolean(),
+  hasAnswer: z.boolean(),
   createdAt: z.string(),
 });
 export type PostView = z.infer<typeof PostView>;
@@ -42,6 +50,7 @@ export const FeedPage = z.object({ items: z.array(PostView), nextCursor: z.strin
 export type FeedPage = z.infer<typeof FeedPage>;
 
 export const PublicProfile = z.object({
+  userId: z.uuid(),
   handle: z.string(),
   displayName: z.string(),
   headline: z.string().nullable(),
@@ -53,6 +62,9 @@ export const PublicProfile = z.object({
 });
 export type PublicProfile = z.infer<typeof PublicProfile>;
 export * from "./work.js";
+export * from "./community.js";
+export * from "./hiring.js";
+export * from "./safety.js";
 
 /** Who may see each profile field that has its own setting. */
 export const ProfileAudiences = z.object({ headline: Audience, about: Audience, location: Audience, openToWork: Audience });
@@ -63,6 +75,7 @@ export const Me = z.object({
   userId: z.uuid(),
   email: z.string(),
   profile: PublicProfile,
+  isModerator: z.boolean(),
   audiences: ProfileAudiences,
 });
 export type Me = z.infer<typeof Me>;
