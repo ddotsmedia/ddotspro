@@ -12,7 +12,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "db:generate": "pnpm --filter @relay/db generate",
-    "db:migrate": "pnpm --filter @relay/db migrate"
+    "db:migrate": "pnpm --filter @relay/db migrate",
+    "seed": "pnpm --filter @relay/api seed",
+    "e2e": "pnpm --filter @relay/web e2e"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
