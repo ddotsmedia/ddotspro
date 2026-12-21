@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { fromNodeHeaders } from "better-auth/node";
 import { schema, type Db } from "@relay/db";
@@ -15,6 +16,18 @@ export function createAuth(db: Db) {
       schema: { user: schema.users, session: schema.sessions, account: schema.accounts, verification: schema.verifications },
     }),
     advanced: { database: { generateId: "uuid" } },
+    user: { additionalFields: { isAdult: { type: "boolean", required: true, input: true } } },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if (user.isAdult !== true) {
+              throw new APIError("BAD_REQUEST", { code: "ADULTS_ONLY", message: "Relay is for people aged 18 and over" });
+            }
+          },
+        },
+      },
+    },
     emailAndPassword: { enabled: true, minPasswordLength: 10 },
     session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
     rateLimit: { enabled: process.env.NODE_ENV === "production" },
