@@ -85,6 +85,13 @@
       "when": 1797840312053,
       "tag": "0011_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797862947248,
+      "tag": "0012_career",
+      "breakpoints": true
     }
   ]
 }

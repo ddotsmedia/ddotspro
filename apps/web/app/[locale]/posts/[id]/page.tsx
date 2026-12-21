@@ -6,6 +6,7 @@ import { cache } from "react";
 import { ActionButton } from "../../../../components/forms";
 import { ago, Avatar, PostCard } from "../../../../components/posts";
 import { Report } from "../../../../components/report";
+import { SaveButton } from "../../../../components/saves";
 import { WriteForm } from "../../../../components/write";
 import { apiGet, getMe } from "../../../../lib/api";
 import { open, type PageProps } from "../../../../lib/page";
@@ -38,6 +39,11 @@ export default async function Post(props: Props) {
   return (
     <div className="flex flex-col gap-6">
       <PostCard t={t} locale={locale} post={post} full />
+      {me && (
+        <div className="flex gap-2">
+          <SaveButton t={t} kind="post" id={post.id} />
+        </div>
+      )}
       <section className="flex flex-col gap-4">
         <h2 className="text-xl">
           {t.replies} ({post.replyCount})

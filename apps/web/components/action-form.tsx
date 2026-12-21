@@ -13,7 +13,7 @@ const SAMPLE_MAX_BYTES = 10 * 1024 * 1024;
 type FieldSpec = {
   name: string;
   label: string;
-  kind?: "line" | "long" | "number" | "check" | "choice" | "yes-no";
+  kind?: "line" | "long" | "number" | "check" | "choice" | "yes-no" | "datetime";
   /** For a choice: value and text of each option. */
   options?: Record<string, string>;
   hint?: string;
@@ -40,6 +40,8 @@ const read = (data: FormData, { name, kind }: FieldSpec) => {
   const value = text(data, name).trim();
   if (kind === "yes-no") return value === "yes";
   if (value === "") return undefined;
+  // A datetime-local value is in the visitor's own time zone; the API gets the exact instant.
+  if (kind === "datetime") return new Date(value).toISOString();
   return kind === "number" ? Number(value) : value;
 };
 
@@ -86,6 +88,7 @@ export function ActionForm({ t, fields, action, method, path, body, done, primar
               if (f.kind === "long")
                 return <textarea {...same} dir="auto" rows={3} minLength={f.min} maxLength={f.max} />;
               if (f.kind === "number") return <input {...same} type="number" min={f.min} max={f.max} />;
+              if (f.kind === "datetime") return <input {...same} type="datetime-local" />;
               return <input {...same} dir="auto" minLength={f.min} maxLength={f.max} />;
             }}
           </Field>

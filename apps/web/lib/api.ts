@@ -1,4 +1,4 @@
-import type { Me } from "@relay/contracts";
+import type { Me, SavedItem } from "@relay/contracts";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
@@ -30,3 +30,5 @@ export type Notifications = {
 export const getNotifications = cache(() => apiGet<Notifications>("/v1/notifications"));
 
 export const getMe = cache(() => apiGet<Me>("/v1/me"));
+
+export const getSaves = cache(() => apiGet<SavedItem[]>("/v1/me/saves"));

@@ -95,6 +95,7 @@ export default async function Layout({ children, params }: Props & { children: R
                 <NavLink href={home}>{t.home}</NavLink>
                 <NavLink href={`${home}/networks`}>{t.networks}</NavLink>
                 <NavLink href={`${home}/jobs`}>{t.jobs}</NavLink>
+                <NavLink href={`${home}/events`}>{t.events}</NavLink>
                 <NavLink href={`${home}/messages`}>{t.messages}</NavLink>
                 <NavLink href={`${home}/in/${me.profile.handle}`}>{t.me}</NavLink>
               </nav>
