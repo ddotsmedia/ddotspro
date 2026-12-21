@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CreatePostBody, FeedPage, FeedQuery, PostView, PublicProfile } from "@relay/contracts";
 import { canSee, decodeCursor, encodeCursor } from "@relay/domain";
 import { and, desc, eq, inArray, lt, or, schema, sql, type Db } from "@relay/db";
+import { searchFromEnv, type SearchIndex } from "@relay/search";
 import { workRoutes } from "./work.js";
 import { createAuth, mountAuth, viewerId as sessionViewer } from "./auth.js";
 
@@ -13,14 +14,14 @@ const errors = { 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 409: ErrorBody 
 
 const { blocks, connections, follows, idempotencyKeys, posts, profiles } = schema;
 
-export function buildApp(db: Db) {
+export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   const auth = createAuth(db);
   const viewerId = (req: Parameters<typeof sessionViewer>[1]) => sessionViewer(auth, req);
   mountAuth(app, auth);
-  app.register(workRoutes, { db, viewerId });
+  app.register(workRoutes, { db, viewerId, search });
 
   app.get("/v1/health", async () => ({ ok: true }));
 

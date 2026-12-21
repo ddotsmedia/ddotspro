@@ -6,6 +6,7 @@ import {
 } from "@relay/contracts";
 import { decodeCursor, encodeCursor } from "@relay/domain";
 import { and, desc, eq, lt, or, schema, sql, type Db } from "@relay/db";
+import { sync, type Kind, type SearchIndex } from "@relay/search";
 
 const { companies, companyStaff, jobs, jobApplications, jobReports } = schema;
 const ErrorBody = z.object({ error: z.string() });
@@ -17,9 +18,12 @@ type Role = "owner" | "admin" | "recruiter" | "editor";
 const CAN_MANAGE: Role[] = ["owner", "admin"];
 const CAN_POST: Role[] = ["owner", "admin", "recruiter"];
 
-interface Opts { db: Db; viewerId: (req: FastifyRequest) => Promise<string | null> }
+interface Opts { db: Db; search: SearchIndex; viewerId: (req: FastifyRequest) => Promise<string | null> }
 
-export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerId }) => {
+export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, search, viewerId }) => {
+  /** Keeps the search index in step after a write; a failure is logged and repaired by the worker's reindex. */
+  const reindex = (kind: Kind, id: string) => sync(db, search, kind, id).catch((err: unknown) => app.log.warn({ err, kind, id }, "search sync failed"));
+
   const bySlug = async (slug: string) =>
     (await db.select().from(companies).where(eq(sql`lower(${companies.slug})`, slug.toLowerCase())).limit(1))[0];
 
@@ -49,6 +53,7 @@ export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerI
       await tx.insert(companyStaff).values({ companyId: row!.id, userId: actor, role: "owner" });
       return row!;
     });
+    await reindex("company", c.id);
     return reply.code(201).send({ ...c, verified: false, openJobs: 0, website: c.website, industry: c.industry, location: c.location, about: c.about });
   });
 
@@ -109,6 +114,7 @@ export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerI
     const [j] = await db.insert(jobs).values({
       ...req.body, companyId: c.id, postedBy: actor, state: open ? "open" : "in_review", publishedAt: open ? new Date() : null,
     }).returning();
+    await reindex("job", j!.id);
     return reply.code(201).send(jobView(j!, c));
   });
 
@@ -150,6 +156,7 @@ export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerI
     const role = await roleIn(row.c.id, actor);
     if (!role || !CAN_POST.includes(role)) return reply.code(403).send({ error: "not_allowed" });
     const [j] = await db.update(jobs).set({ state: "closed", closedAt: new Date(), updatedAt: new Date() }).where(eq(jobs.id, row.j.id)).returning();
+    await reindex("job", j!.id);
     return jobView(j!, row.c);
   });
 
@@ -178,7 +185,29 @@ export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerI
     const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(jobReports).where(eq(jobReports.jobId, row.j.id));
     if ((n?.n ?? 0) >= REPORTS_TO_HIDE && row.j.state === "open") {
       await db.update(jobs).set({ state: "in_review", updatedAt: new Date() }).where(and(eq(jobs.id, row.j.id), eq(jobs.state, "open")));
+      await reindex("job", row.j.id);
     }
     return reply.code(202).send(null);
+  });
+
+  const KINDS = ["person", "post", "company", "job"] as const;
+  app.get("/v1/search", {
+    schema: {
+      querystring: z.object({ q: z.string().trim().min(2).max(100), type: z.enum(KINDS).optional(), limit: z.coerce.number().int().min(1).max(30).default(10) }),
+      response: { 200: z.object({ items: z.array(z.object({ id: z.string(), kind: z.enum(KINDS), title: z.string(), text: z.string(), url: z.string() })) }), ...errors },
+    },
+  }, async (req) => {
+    const viewer = await viewerId(req);
+    const kinds = req.query.type ? [req.query.type] : [...KINDS];
+    const found = await search.query(req.query.q, kinds, req.query.limit * 2);
+    let hidden = new Set<string>();
+    if (viewer) {
+      const rows = await db.select({ a: schema.blocks.blockerId, b: schema.blocks.blockedId }).from(schema.blocks)
+        .where(or(eq(schema.blocks.blockerId, viewer), eq(schema.blocks.blockedId, viewer)));
+      hidden = new Set(rows.map((r) => (r.a === viewer ? r.b : r.a)));
+    }
+    const items = found.filter((d) => !d.ownerId || !hidden.has(d.ownerId)).slice(0, req.query.limit)
+      .map(({ id, kind, title, text, url }) => ({ id, kind, title, text: text.slice(0, 280), url }));
+    return { items };
   });
 };
