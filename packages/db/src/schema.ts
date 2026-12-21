@@ -235,3 +235,4 @@ export const verifications = pgTable("verifications", {
   updatedAt: updatedAt(),
 });
 export * from "./schema-work.js";
+export * from "./schema-social.js";

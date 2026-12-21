@@ -6,6 +6,8 @@ import { CreatePostBody, FeedPage, FeedQuery, Me, PageQuery, PostView, PublicPro
 import { canSee, decodeCursor, encodeCursor, type FeedCursor } from "@relay/domain";
 import { and, desc, eq, inArray, lt, or, schema, sql, type Db } from "@relay/db";
 import { searchFromEnv, sync, type Kind, type SearchIndex } from "@relay/search";
+import websocket from "@fastify/websocket";
+import { socialRoutes } from "./social.js";
 import { workRoutes } from "./work.js";
 import { createAuth, mountAuth, viewerId as sessionViewer } from "./auth.js";
 import { findByHandle, isDuplicate, ownProfile, profileFor, relationship, type ProfileRow, type Relation } from "./members.js";
@@ -25,6 +27,8 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
   const viewerId = (req: Parameters<typeof sessionViewer>[1]) => sessionViewer(auth, req);
   mountAuth(app, auth);
   app.register(workRoutes, { db, viewerId, search });
+  app.register(websocket);
+  app.register(socialRoutes, { db, viewerId });
 
   app.get("/v1/health", async () => ({ ok: true }));
 
@@ -248,13 +252,14 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
       const followed = db.select({ id: follows.followeeId }).from(follows).where(eq(follows.followerId, actor));
       const blockedOut = db.select({ id: blocks.blockedId }).from(blocks).where(eq(blocks.blockerId, actor));
       const blockedIn = db.select({ id: blocks.blockerId }).from(blocks).where(eq(blocks.blockedId, actor));
+      const muted = db.select({ id: schema.mutes.mutedId }).from(schema.mutes).where(eq(schema.mutes.muterId, actor));
       const connected = sql<boolean>`exists (select 1 from ${connections} where ${connections.state} = 'accepted'
         and ${connections.userLow} = least(${posts.authorId}, ${actor}::uuid)
         and ${connections.userHigh} = greatest(${posts.authorId}, ${actor}::uuid))`;
       const conds = [
         eq(posts.state, "published"),
         inArray(posts.audience, ["everyone", "members"]),
-        sql`${posts.authorId} not in (${blockedOut}) and ${posts.authorId} not in (${blockedIn})`,
+        sql`${posts.authorId} not in (${blockedOut}) and ${posts.authorId} not in (${blockedIn}) and ${posts.authorId} not in (${muted})`,
       ];
       if (req.query.tab === "following") conds.push(or(eq(posts.authorId, actor), inArray(posts.authorId, followed))!);
       if (cursor) conds.push(olderThan(cursor));

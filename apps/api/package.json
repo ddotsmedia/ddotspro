@@ -10,6 +10,7 @@
     "seed": "tsx src/seed.ts"
   },
   "dependencies": {
+    "@fastify/websocket": "^11.3.8",
     "@relay/contracts": "workspace:*",
     "@relay/db": "workspace:*",
     "@relay/domain": "workspace:*",
