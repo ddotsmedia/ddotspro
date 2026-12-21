@@ -236,3 +236,4 @@ export const verifications = pgTable("verifications", {
 });
 export * from "./schema-work.js";
 export * from "./schema-social.js";
+export * from "./schema-notify.js";

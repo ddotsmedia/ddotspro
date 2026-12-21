@@ -10,7 +10,12 @@
   },
   "dependencies": {
     "@relay/db": "workspace:*",
+    "@relay/notify": "workspace:*",
     "@relay/search": "workspace:*",
-    "bullmq": "^6.9.0"
+    "bullmq": "^6.9.0",
+    "nodemailer": "^10.6.9"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2"
   }
 }

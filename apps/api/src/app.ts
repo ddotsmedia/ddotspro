@@ -7,6 +7,7 @@ import { canSee, decodeCursor, encodeCursor, type FeedCursor } from "@relay/doma
 import { and, desc, eq, inArray, lt, or, schema, sql, type Db } from "@relay/db";
 import { searchFromEnv, sync, type Kind, type SearchIndex } from "@relay/search";
 import websocket from "@fastify/websocket";
+import { notificationRoutes } from "./notifications.js";
 import { socialRoutes } from "./social.js";
 import { workRoutes } from "./work.js";
 import { createAuth, mountAuth, viewerId as sessionViewer } from "./auth.js";
@@ -29,6 +30,7 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
   app.register(workRoutes, { db, viewerId, search });
   app.register(websocket);
   app.register(socialRoutes, { db, viewerId });
+  app.register(notificationRoutes, { db, viewerId });
 
   app.get("/v1/health", async () => ({ ok: true }));
 

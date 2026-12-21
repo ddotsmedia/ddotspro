@@ -36,6 +36,13 @@
       "when": 1797839226026,
       "tag": "0004_network_messaging",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797839443776,
+      "tag": "0005_notifications",
+      "breakpoints": true
     }
   ]
 }

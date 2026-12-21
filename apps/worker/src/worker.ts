@@ -1,10 +1,18 @@
-import { Worker, type Job } from "bullmq";
-import { createDb, schema } from "@relay/db";
+import { Queue, Worker, type Job } from "bullmq";
+import nodemailer from "nodemailer";
+import { notify, queueDigest, sendPending, type NotifyInput } from "@relay/notify";
+import { createDb, eq, schema } from "@relay/db";
 import { searchFromEnv, sync, type Kind } from "@relay/search";
 
 /** Background jobs: notifications, digests, file scans, feed fan-out. Each job is idempotent. */
 const { db } = createDb();
 const search = searchFromEnv();
+const transport = nodemailer.createTransport(process.env.SMTP_URL ?? "smtp://localhost:1025");
+const mailer = {
+  send: async (to: string, subject: string, text: string) => {
+    await transport.sendMail({ from: process.env.MAIL_FROM ?? "Relay <no-reply@relay.local>", to, subject, text });
+  },
+};
 const connection = { url: process.env.REDIS_URL ?? "redis://localhost:6379" };
 
 const worker = new Worker(
@@ -12,8 +20,16 @@ const worker = new Worker(
   async (job: Job) => {
     switch (job.name) {
       case "notify":
-        // Recheck visibility and preferences at delivery time, then store before signalling.
-        return { delivered: true };
+        // Dedupe key makes a retried job create one notification; blocks are rechecked now.
+        return { created: Boolean(await notify(db, job.data as NotifyInput)) };
+      case "digests": {
+        const due = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.state, "active"));
+        let queued = 0;
+        for (const { id } of due) if (await queueDigest(db, id)) queued++;
+        return { queued };
+      }
+      case "send-email":
+        return sendPending(db, mailer);
       case "search-sync": {
         const { kind, id } = job.data as { kind: Kind; id: string };
         await sync(db, search, kind, id);
@@ -37,6 +53,11 @@ const worker = new Worker(
   },
   { connection },
 );
+
+// Recurring work: digests hourly (each member is due on their own period), email every minute.
+const queue = new Queue("relay", { connection });
+await queue.upsertJobScheduler("digests", { every: 60 * 60 * 1000 }, { name: "digests" });
+await queue.upsertJobScheduler("send-email", { every: 60 * 1000 }, { name: "send-email" });
 
 worker.on("failed", (job, err) => console.error("job failed", job?.id, err.message));
 console.log("Relay worker running");
