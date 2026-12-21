@@ -40,6 +40,8 @@ export const emailOutbox = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     dedupeKey: text("dedupe_key").notNull(),
+    /** The content an email is about, so removing that content cancels the email. */
+    subjectId: text("subject_id"),
     subject: text("subject").notNull(),
     body: text("body").notNull(),
     createdAt: at("created_at").notNull().defaultNow(),
