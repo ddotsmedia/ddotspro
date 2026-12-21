@@ -7,6 +7,7 @@ import { canSee, decodeCursor, encodeCursor, type FeedCursor } from "@relay/doma
 import { and, desc, eq, inArray, lt, or, schema, sql, type Db } from "@relay/db";
 import { searchFromEnv, sync, type Kind, type SearchIndex } from "@relay/search";
 import websocket from "@fastify/websocket";
+import { ageCheckRoutes, sandboxProvider } from "./age-check.js";
 import { hiringRoutes } from "./hiring.js";
 import { safetyRoutes } from "./safety.js";
 import { notificationRoutes } from "./notifications.js";
@@ -35,6 +36,8 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
   app.register(notificationRoutes, { db, viewerId });
   app.register(hiringRoutes, { db, viewerId });
   app.register(safetyRoutes, { db, viewerId, search });
+  // Real providers are added per launch country; the sandbox never runs in production.
+  app.register(ageCheckRoutes, { db, viewerId, providers: process.env.NODE_ENV === "production" ? [] : [sandboxProvider()] });
 
   app.get("/v1/health", async () => ({ ok: true }));
 
