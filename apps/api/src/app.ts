@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CreatePostBody, FeedPage, FeedQuery, PostView, PublicProfile } from "@relay/contracts";
 import { canSee, decodeCursor, encodeCursor } from "@relay/domain";
 import { and, desc, eq, inArray, lt, or, schema, sql, type Db } from "@relay/db";
+import { workRoutes } from "./work.js";
 import { createAuth, mountAuth, viewerId as sessionViewer } from "./auth.js";
 
 const ErrorBody = z.object({ error: z.string() });
@@ -19,6 +20,7 @@ export function buildApp(db: Db) {
   const auth = createAuth(db);
   const viewerId = (req: Parameters<typeof sessionViewer>[1]) => sessionViewer(auth, req);
   mountAuth(app, auth);
+  app.register(workRoutes, { db, viewerId });
 
   app.get("/v1/health", async () => ({ ok: true }));
 

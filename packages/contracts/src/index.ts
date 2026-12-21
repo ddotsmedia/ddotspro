@@ -44,3 +44,4 @@ export const PublicProfile = z.object({
   openToWork: z.boolean().nullable(),
 });
 export type PublicProfile = z.infer<typeof PublicProfile>;
+export * from "./work.js";
