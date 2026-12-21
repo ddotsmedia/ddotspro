@@ -238,3 +238,5 @@ export * from "./schema-work.js";
 export * from "./schema-social.js";
 export * from "./schema-notify.js";
 export * from "./schema-hiring.js";
+export * from "./schema-safety.js";
+export * from "./schema-age.js";
