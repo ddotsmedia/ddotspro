@@ -8,3 +8,5 @@ coverage
 *.tsbuildinfo
 .terraform/
 *.tfstate*
+test-results
+playwright-report

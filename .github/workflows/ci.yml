@@ -28,3 +28,32 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm test
       - run: pnpm --filter @relay/web build
+
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: relay, POSTGRES_PASSWORD: relay, POSTGRES_DB: relay }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U relay" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://relay:relay@localhost:5432/relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @relay/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @relay/web build
+      - run: pnpm db:migrate && pnpm seed
+      - name: Browser and accessibility tests
+        run: |
+          pnpm --filter @relay/api start > api.log 2>&1 &
+          pnpm --filter @relay/web start > web.log 2>&1 &
+          timeout 60 sh -c 'until curl -sf -o /dev/null localhost:3000/en/in/leila-nasser; do sleep 1; done'
+          pnpm e2e --trace off
+      - if: failure()
+        run: tail -n 100 api.log web.log

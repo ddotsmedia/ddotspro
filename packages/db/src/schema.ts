@@ -13,7 +13,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+/** Milliseconds, the precision of a JavaScript Date, so a feed cursor matches its row exactly. */
+const createdAt = () => timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow();
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 
 /** Who may see a profile field or a post. */
@@ -37,6 +38,8 @@ export const users = pgTable(
     state: accountState("state").notNull().default("pending"),
     /** Outcome of the approved age check. Raw identity evidence is never stored here. */
     ageCheckedAt: timestamp("age_checked_at", { withTimezone: true }),
+    /** The member stated at sign-up that they are 18 or over. Not a substitute for the age check. */
+    isAdult: boolean("is_adult").notNull().default(false),
     locale: text("locale").notNull().default("en"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -54,6 +57,7 @@ export const profiles = pgTable(
     about: text("about"),
     location: text("location"),
     headlineAudience: audience("headline_audience").notNull().default("everyone"),
+    aboutAudience: audience("about_audience").notNull().default("everyone"),
     locationAudience: audience("location_audience").notNull().default("everyone"),
     openToWork: boolean("open_to_work").notNull().default(false),
     openToWorkAudience: audience("open_to_work_audience").notNull().default("recruiters"),
