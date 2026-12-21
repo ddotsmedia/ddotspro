@@ -59,10 +59,60 @@ describe.skipIf(!url)("safety: reports, moderation, appeals, audit", () => {
     expect((await call("GET", "/v1/feed?tab=following", FOLLOWER)).json().items).toHaveLength(1);
   });
 
+  it("shows the owner the decision, and the moderator the content", async () => {
+    const mine = (await call("GET", "/v1/me/decisions", AUTHOR)).json().items;
+    expect(mine.map((d: { action: string }) => d.action)).toEqual(["restore", "remove"]);
+    expect(mine[1]).toMatchObject({ reason: "Advance-fee scam", canAppeal: false, appeal: "overturned", text: expect.stringContaining("visa") });
+    expect((await call("GET", "/v1/me/decisions", REPORTER)).json().items).toEqual([]);
+  });
+
   it("keeps an append-only audit log", async () => {
     const log = (await call("GET", "/v1/moderation/audit", MOD)).json().items.map((a: { action: string }) => a.action);
     expect(log).toEqual(["restore", "remove"]);
     await expect(pool.query("update moderation_actions set reason = 'edited'")).rejects.toThrow(/append-only/);
     await expect(pool.query("delete from moderation_actions")).rejects.toThrow(/append-only/);
+  });
+
+  it("sends reports about a community post to that community's moderators", async () => {
+    const [c] = await db.select().from(schema.communities).limit(1);
+    const [p] = await db.insert(schema.posts).values({ authorId: AUTHOR, body: "Off topic", communityId: c!.id }).returning();
+    const [x] = await db.insert(schema.replies).values({ postId: p!.id, authorId: AUTHOR, body: "Rude" }).returning();
+    await db.update(schema.posts).set({ replyCount: 1, selectedReplyId: x!.id });
+    await db.insert(schema.moderators).values({ userId: COMMUNITY_MOD, scope: c!.id });
+    await call("POST", "/v1/reports", REPORTER, { targetKind: "reply", targetId: x!.id, reason: "harassment" });
+    expect((await call("GET", "/v1/moderation/queue", COMMUNITY_MOD)).json().items).toMatchObject([{ targetId: x!.id, text: "Rude", url: `/posts/${p!.id}` }]);
+    await call("POST", "/v1/moderation/decisions", COMMUNITY_MOD, { targetKind: "reply", targetId: x!.id, action: "remove", reason: "Rude" });
+    expect((await call("GET", `/v1/posts/${p!.id}`, FOLLOWER)).json()).toMatchObject({ replyCount: 0, hasAnswer: false });
+  });
+
+  it("opens a waiting job and verifies a company, but not a moderator's own", async () => {
+    await call("POST", "/v1/companies", AUTHOR, { slug: "review-me", name: "Review Me" });
+    const job = (await call("POST", "/v1/companies/review-me/jobs", AUTHOR, {
+      title: "Accountant", description: "Close the books every month and explain them.", location: "Dubai",
+      workMode: "hybrid", payMin: 1000, payMax: 2000, payCurrency: "AED", payPeriod: "month",
+    })).json();
+    await call("POST", "/v1/companies/review-me/verification", AUTHOR, { domain: "example.com" });
+    const todo = (await call("GET", "/v1/moderation/reviews", MOD)).json();
+    expect(todo).toMatchObject({ jobs: [{ id: job.id }], companies: [{ slug: "review-me", domain: "example.com" }] });
+    expect((await call("GET", "/v1/moderation/reviews", COMMUNITY_MOD)).statusCode).toBe(403);
+    const decide = (who: string, targetKind: string, targetId: string) => call("POST", "/v1/moderation/reviews", who, { targetKind, targetId, approve: true, reason: "Checked" });
+    expect((await decide(MOD, "job", job.id)).statusCode).toBe(201);
+    expect((await decide(MOD, "job", job.id)).json().error).toBe("already_decided");
+    expect((await call("GET", "/v1/jobs", REPORTER)).json().items).toMatchObject([{ id: job.id }]);
+    await call("POST", "/v1/companies/review-me/staff", AUTHOR, { userId: MOD2, role: "editor" });
+    expect((await decide(MOD2, "company", todo.companies[0].id)).json().error).toBe("needs_different_moderator");
+    expect((await decide(MOD, "company", todo.companies[0].id)).statusCode).toBe(201);
+    expect((await call("GET", "/v1/companies/review-me", REPORTER)).json().verified).toBe(true);
+  });
+
+  it("hides a suspended member and lets them only read and appeal", async () => {
+    await call("POST", "/v1/reports", REPORTER, { targetKind: "profile", targetId: AUTHOR, reason: "impersonation" });
+    const { actionId: suspension } = (await call("POST", "/v1/moderation/decisions", MOD, { targetKind: "profile", targetId: AUTHOR, action: "remove", reason: "Not who they say" })).json();
+    expect((await call("GET", "/v1/profiles/safe-0-x", REPORTER)).statusCode).toBe(404);
+    expect((await call("GET", `/v1/posts/${postId}`, FOLLOWER)).statusCode).toBe(404);
+    expect((await call("GET", "/v1/feed?tab=following", FOLLOWER)).json().items).toEqual([]);
+    expect((await call("POST", "/v1/posts", AUTHOR, { body: "Still here" })).json().error).toBe("account_suspended");
+    expect((await call("GET", "/v1/me/decisions", AUTHOR)).json().items[0]).toMatchObject({ id: suspension, canAppeal: true });
+    expect((await call("POST", `/v1/moderation/actions/${suspension}/appeal`, AUTHOR, { body: "This really is me, I can show it." })).statusCode).toBe(201);
   });
 });

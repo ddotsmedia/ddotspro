@@ -4,6 +4,7 @@ import { apiGet } from "../lib/api";
 import type { Dictionary } from "../lib/i18n";
 import { ActionButton } from "./forms";
 import { Avatar } from "./posts";
+import { Report } from "./report";
 
 type T = { t: Dictionary };
 
@@ -59,6 +60,7 @@ export async function PersonActions({ t, home, profile }: T & { home: string; pr
             className="btn text-danger"
           />
         </div>
+        <Report t={t} kind="profile" id={profile.userId} />
       </details>
     </div>
   );

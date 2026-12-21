@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ActionButton } from "../../../../components/forms";
 import { ago, Avatar, PostCard } from "../../../../components/posts";
+import { Report } from "../../../../components/report";
 import { WriteForm } from "../../../../components/write";
 import { apiGet, getMe } from "../../../../lib/api";
 import { open, type PageProps } from "../../../../lib/page";
@@ -90,6 +91,7 @@ export default async function Post(props: Props) {
                 />
               )}
             </div>
+            {me && !r.isMine && <Report t={t} kind="reply" id={r.id} />}
           </article>
         ))}
         {replies?.nextCursor && (

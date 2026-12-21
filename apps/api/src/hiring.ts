@@ -1,8 +1,11 @@
-import type { FastifyRequest } from "fastify";
+import { randomUUID } from "node:crypto";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { and, asc, desc, eq, inArray, schema, sql, type Db } from "@relay/db";
+import { and, asc, desc, eq, gt, inArray, isNull, schema, sql, type Db } from "@relay/db";
+import { ApplicationNotes, ApplicationsQueue, MyApplications, ReviewerList, SAMPLE_MAX_BYTES, SAMPLE_TYPES, SampleLog, Stage, WorkSamples } from "@relay/contracts";
 import { notify } from "@relay/notify";
+import { sniff, type FileStore } from "./files.js";
 
 const {
   applicationNotes, applicationStatus, companies, companyStaff, jobApplications, jobReviewers, jobs, profiles,
@@ -10,13 +13,14 @@ const {
 } = schema;
 const ErrorBody = z.object({ error: z.string() });
 const errors = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody, 409: ErrorBody };
-const Stage = z.enum(["applied", "screening", "interview", "offer", "hired", "rejected"]);
 const id = z.object({ id: z.uuid() });
 const MANAGERS = ["owner", "admin", "recruiter"];
 
-interface Opts { db: Db; viewerId: (req: FastifyRequest) => Promise<string | null> }
+interface Opts { db: Db; files: FileStore; viewerId: (req: FastifyRequest) => Promise<string | null> }
 
-export const hiringRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerId }) => {
+export const hiringRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, files, viewerId }) => {
+  app.addContentTypeParser([...SAMPLE_TYPES], { parseAs: "buffer", bodyLimit: SAMPLE_MAX_BYTES }, (_req, body, done) => done(null, body));
+
   /**
    * How the viewer may act on a job, read fresh on every request: "manager" (owner, admin or
    * recruiter of the hiring company), "reviewer" (assigned to this job), or null.
@@ -59,11 +63,25 @@ export const hiringRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
     });
   }
 
+  app.get("/v1/jobs/:id/reviewers", { schema: { params: id, response: { 200: ReviewerList, ...errors } } }, async (req, reply) => {
+    const viewer = await viewerId(req);
+    if (!viewer) return reply.code(401).send(signIn);
+    const a = await access(req.params.id, viewer);
+    if (!a) return reply.code(404).send(notFound);
+    if (a.level !== "manager") return reply.code(403).send(denied);
+    const items = await db.select({
+      userId: profiles.userId, name: profiles.displayName, role: companyStaff.role, isReviewer: sql<boolean>`${jobReviewers.userId} is not null`,
+    }).from(companyStaff).innerJoin(profiles, eq(profiles.userId, companyStaff.userId))
+      .leftJoin(jobReviewers, and(eq(jobReviewers.jobId, a.job.id), eq(jobReviewers.userId, companyStaff.userId)))
+      .where(eq(companyStaff.companyId, a.job.companyId)).orderBy(profiles.displayName);
+    return { items };
+  });
+
   // ---- Applicant queue ---------------------------------------------------------------------
   app.get("/v1/jobs/:id/applications", {
     schema: {
       params: id,
-      response: { 200: z.object({ items: z.array(z.object({ id: z.string(), candidate: z.object({ userId: z.string(), handle: z.string(), name: z.string() }), note: z.string().nullable(), stage: Stage, releasedStage: Stage, appliedAt: z.string() })) }), ...errors },
+      response: { 200: ApplicationsQueue, ...errors },
     },
   }, async (req, reply) => {
     const viewer = await viewerId(req);
@@ -75,8 +93,15 @@ export const hiringRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
       .innerJoin(profiles, eq(profiles.userId, jobApplications.userId))
       .leftJoin(applicationStatus, eq(applicationStatus.applicationId, jobApplications.id))
       .where(eq(jobApplications.jobId, a.job.id)).orderBy(asc(jobApplications.createdAt)).limit(500);
+    const shares = a.assigned
+      ? await db.select({ shareId: workSampleShares.id, title: workSamples.title, version: workSampleVersions.version, by: workSampleShares.sharedBy }).from(workSampleShares)
+        .innerJoin(workSampleVersions, eq(workSampleVersions.id, workSampleShares.versionId)).innerJoin(workSamples, eq(workSamples.id, workSampleVersions.sampleId))
+        .where(and(eq(workSampleShares.jobId, a.job.id), isNull(workSampleShares.revokedAt), gt(workSampleShares.expiresAt, new Date())))
+      : [];
     return {
+      job: { id: a.job.id, title: a.job.title }, canManage: a.level === "manager",
       items: rows.map(({ ap, p, st }) => ({
+        samples: shares.filter((s) => s.by === ap.userId).map(({ shareId, title, version }) => ({ shareId, title, version })),
         id: ap.id, candidate: { userId: p.userId, handle: p.handle, name: p.displayName }, note: ap.note,
         stage: st?.stage ?? "applied", releasedStage: st?.releasedStage ?? "applied", appliedAt: ap.createdAt.toISOString(),
       })),
@@ -122,19 +147,20 @@ export const hiringRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
   });
 
   app.get("/v1/applications/:id/notes", {
-    schema: { params: id, response: { 200: z.object({ items: z.array(z.object({ id: z.string(), authorId: z.string(), body: z.string(), createdAt: z.string() })) }), ...errors } },
+    schema: { params: id, response: { 200: ApplicationNotes, ...errors } },
   }, async (req, reply) => {
     const viewer = await viewerId(req);
     if (!viewer) return reply.code(401).send(signIn);
     const found = await applicationFor(req.params.id, viewer);
     if (!found) return reply.code(404).send(notFound);
-    const rows = await db.select().from(applicationNotes).where(eq(applicationNotes.applicationId, found.ap.id)).orderBy(asc(applicationNotes.createdAt));
-    return { items: rows.map((n) => ({ id: n.id, authorId: n.authorId, body: n.body, createdAt: n.createdAt.toISOString() })) };
+    const rows = await db.select({ n: applicationNotes, author: profiles.displayName }).from(applicationNotes).innerJoin(profiles, eq(profiles.userId, applicationNotes.authorId))
+      .where(eq(applicationNotes.applicationId, found.ap.id)).orderBy(asc(applicationNotes.createdAt));
+    return { items: rows.map(({ n, author }) => ({ id: n.id, authorId: n.authorId, author, body: n.body, createdAt: n.createdAt.toISOString() })) };
   });
 
   /** The candidate's view: only released stages, never notes or internal stages. */
   app.get("/v1/me/applications", {
-    schema: { response: { 200: z.object({ items: z.array(z.object({ id: z.string(), job: z.object({ id: z.string(), title: z.string(), company: z.string() }), stage: Stage, appliedAt: z.string() })) }), ...errors } },
+    schema: { response: { 200: MyApplications, ...errors } },
   }, async (req, reply) => {
     const viewer = await viewerId(req);
     if (!viewer) return reply.code(401).send(signIn);
@@ -158,10 +184,26 @@ export const hiringRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
   const ownSample = async (sampleId: string, viewer: string) =>
     (await db.select().from(workSamples).where(and(eq(workSamples.id, sampleId), eq(workSamples.ownerId, viewer))).limit(1))[0];
 
+  app.get("/v1/work-samples", { schema: { response: { 200: WorkSamples, ...errors } } }, async (req, reply) => {
+    const viewer = await viewerId(req);
+    if (!viewer) return reply.code(401).send(signIn);
+    const rows = await db.select({ s: workSamples, v: workSampleVersions }).from(workSamples)
+      .leftJoin(workSampleVersions, eq(workSampleVersions.sampleId, workSamples.id))
+      .where(eq(workSamples.ownerId, viewer)).orderBy(desc(workSamples.createdAt), desc(workSampleVersions.version));
+    const items = new Map<string, z.infer<typeof WorkSamples>["items"][number]>();
+    for (const { s, v } of rows) {
+      const item = items.get(s.id) ?? { id: s.id, title: s.title, versions: [] };
+      if (v) item.versions.push({ id: v.id, version: v.version, description: v.description, mime: v.mime, bytes: v.bytes, createdAt: v.createdAt.toISOString() });
+      items.set(s.id, item);
+    }
+    return { items: [...items.values()] };
+  });
+
+  /** The request body is the file itself. The server names the stored file, so nobody can point a version at someone else's. */
   app.post("/v1/work-samples/:id/versions", {
+    bodyLimit: SAMPLE_MAX_BYTES,
     schema: {
-      params: id,
-      body: z.object({ description: z.string().trim().max(2_000).optional(), fileKey: z.string().regex(/^samples\/[\w\-/.]+$/).max(300), mime: z.string().max(100), bytes: z.number().int().positive().max(52_428_800) }),
+      params: id, querystring: z.object({ description: z.string().trim().max(2_000).optional() }),
       response: { 201: z.object({ id: z.string(), version: z.number() }), ...errors },
     },
   }, async (req, reply) => {
@@ -169,10 +211,15 @@ export const hiringRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
     if (!viewer) return reply.code(401).send(signIn);
     const s = await ownSample(req.params.id, viewer);
     if (!s) return reply.code(404).send(notFound);
+    const body = req.body;
+    const mime = Buffer.isBuffer(body) ? sniff(body) : null;
+    if (!Buffer.isBuffer(body) || !mime) return reply.code(400).send({ error: "file_type" });
+    const file = { description: req.query.description || null, fileKey: `samples/${viewer}/${randomUUID()}`, mime, bytes: body.length };
+    await files.put(file.fileKey, body, mime);
     const v = await db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from ${workSamples} where ${workSamples.id} = ${s.id} for update`);
       const [last] = await tx.select({ n: sql<number>`coalesce(max(${workSampleVersions.version}), 0)::int` }).from(workSampleVersions).where(eq(workSampleVersions.sampleId, s.id));
-      const [row] = await tx.insert(workSampleVersions).values({ sampleId: s.id, version: (last?.n ?? 0) + 1, ...req.body }).returning();
+      const [row] = await tx.insert(workSampleVersions).values({ sampleId: s.id, version: (last?.n ?? 0) + 1, ...file }).returning();
       return row!;
     });
     return reply.code(201).send({ id: v.id, version: v.version });
@@ -202,32 +249,43 @@ export const hiringRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
     return s ? reply.code(204).send(null) : reply.code(404).send(notFound);
   });
 
+  /** Always a download with a fixed name, so an uploaded file can never run as a page of this site. */
+  const sendFile = async (reply: FastifyReply, v: { fileKey: string; mime: string; version: number }) =>
+    reply.header("content-type", v.mime).header("x-content-type-options", "nosniff").header("cache-control", "private, no-store")
+      .header("content-disposition", `attachment; filename="work-sample-v${v.version}.${v.mime.split("/")[1]}"`)
+      .send(await files.get(v.fileKey));
+
+  app.get("/v1/work-samples/versions/:id/file", { schema: { params: id } }, async (req, reply) => {
+    const viewer = await viewerId(req);
+    if (!viewer) return reply.code(401).send(signIn);
+    const [row] = await db.select({ v: workSampleVersions }).from(workSampleVersions).innerJoin(workSamples, eq(workSamples.id, workSampleVersions.sampleId))
+      .where(and(eq(workSampleVersions.id, req.params.id), eq(workSamples.ownerId, viewer))).limit(1);
+    return row ? sendFile(reply, row.v) : reply.code(404).send(notFound);
+  });
+
   /**
    * A reviewer opens a shared sample. Allowed only while the share is live and the viewer is an
    * assigned reviewer of that exact job; every open is logged for the owner.
    */
-  app.get("/v1/shared-samples/:id", {
-    schema: { params: id, response: { 200: z.object({ title: z.string(), version: z.number(), description: z.string().nullable(), fileKey: z.string(), mime: z.string(), expiresAt: z.string() }), ...errors } },
-  }, async (req, reply) => {
+  app.get("/v1/shared-samples/:id/file", { schema: { params: id } }, async (req, reply) => {
     const viewer = await viewerId(req);
     if (!viewer) return reply.code(401).send(signIn);
-    const [row] = await db.select({ sh: workSampleShares, v: workSampleVersions, s: workSamples }).from(workSampleShares)
+    const [row] = await db.select({ sh: workSampleShares, v: workSampleVersions }).from(workSampleShares)
       .innerJoin(workSampleVersions, eq(workSampleVersions.id, workSampleShares.versionId))
-      .innerJoin(workSamples, eq(workSamples.id, workSampleVersions.sampleId))
       .where(eq(workSampleShares.id, req.params.id)).limit(1);
     if (!row || row.sh.revokedAt || row.sh.expiresAt <= new Date()) return reply.code(404).send(notFound);
     const a = await access(row.sh.jobId, viewer);
     // Assigned reviewers of this exact job only: not other recruiters, vacancies or employers.
     if (!a?.assigned) return reply.code(404).send(notFound);
     await db.insert(workSampleAccessLog).values({ shareId: row.sh.id, viewerId: viewer });
-    return { title: row.s.title, version: row.v.version, description: row.v.description, fileKey: row.v.fileKey, mime: row.v.mime, expiresAt: row.sh.expiresAt.toISOString() };
+    return sendFile(reply, row.v);
   });
 
   /** The owner's sharing log: every share of every version, and who opened it when. */
   app.get("/v1/work-samples/:id/log", {
     schema: {
       params: id,
-      response: { 200: z.object({ shares: z.array(z.object({ id: z.string(), version: z.number(), job: z.string(), state: z.enum(["live", "expired", "revoked"]), expiresAt: z.string(), opens: z.array(z.object({ by: z.string(), at: z.string() })) })) }), ...errors },
+      response: { 200: SampleLog, ...errors },
     },
   }, async (req, reply) => {
     const viewer = await viewerId(req);

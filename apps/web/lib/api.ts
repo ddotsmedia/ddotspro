@@ -12,7 +12,7 @@ export async function apiGet<T>(path: string): Promise<T | null> {
     cache: "no-store",
   });
   if (res.ok) return res.json() as Promise<T>;
-  if ([400, 401, 404].includes(res.status)) return null;
+  if ([400, 401, 403, 404].includes(res.status)) return null;
   throw new Error(`The API answered ${res.status}`);
 }
 

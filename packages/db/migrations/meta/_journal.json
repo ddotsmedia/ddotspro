@@ -78,6 +78,13 @@
       "when": 1797840073654,
       "tag": "0010_communities",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797840312053,
+      "tag": "0011_reviews",
+      "breakpoints": true
     }
   ]
 }

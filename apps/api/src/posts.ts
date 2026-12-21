@@ -44,18 +44,21 @@ export async function viewPosts(db: Pick<Db, "select">, rows: FoundPost[], viewe
 export async function readablePost(db: Db, id: string, viewer: string | null): Promise<FoundPost | null> {
   const [row] = await db.select({ p: posts, author: profiles }).from(posts)
     .innerJoin(profiles, eq(profiles.userId, posts.authorId))
-    .where(and(eq(posts.id, id), eq(posts.state, "published"))).limit(1);
+    .where(and(eq(posts.id, id), eq(posts.state, "published"), notBlocked(null, posts.authorId))).limit(1);
   if (!row) return null;
   const rel = await relationship(db, viewer, row.p.authorId);
   return canSee(row.p.audience, row.p.authorId, { userId: viewer }, rel) ? { ...row, connected: rel.isConnected } : null;
 }
 
-/** Query condition: leaves out people on either side of a block with this viewer. */
+/** Query condition: leaves out suspended people, and those on either side of a block with this viewer. */
 export const notBlocked = (viewer: string | null, column: typeof posts.authorId | typeof schema.replies.authorId) =>
   viewer
-    ? sql`not exists (select 1 from ${blocks} where (${blocks.blockerId} = ${viewer} and ${blocks.blockedId} = ${column})
+    ? sql`${isActive(column)} and not exists (select 1 from ${blocks} where (${blocks.blockerId} = ${viewer} and ${blocks.blockedId} = ${column})
         or (${blocks.blockedId} = ${viewer} and ${blocks.blockerId} = ${column}))`
-    : undefined;
+    : isActive(column);
+
+const isActive = (column: typeof posts.authorId | typeof schema.replies.authorId) =>
+  sql`not exists (select 1 from ${schema.users} where ${schema.users.id} = ${column} and ${schema.users.state} = 'suspended')`;
 
 /** Query condition: leaves out people this viewer has muted. */
 export const notMuted = (viewer: string | null) => {

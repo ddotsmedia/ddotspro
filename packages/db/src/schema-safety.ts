@@ -3,10 +3,10 @@ import { users } from "./schema.js";
 
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 
-export const reportTarget = pgEnum("report_target", ["post", "reply", "profile", "job"]);
+export const reportTarget = pgEnum("report_target", ["post", "reply", "profile", "job", "company"]);
 export const reportReason = pgEnum("report_reason", ["spam", "scam", "harassment", "hate", "violence", "sexual", "misinformation", "impersonation", "other"]);
 export const reportState = pgEnum("report_state", ["open", "actioned", "dismissed"]);
-export const moderationActionKind = pgEnum("moderation_action_kind", ["remove", "dismiss", "restore"]);
+export const moderationActionKind = pgEnum("moderation_action_kind", ["remove", "dismiss", "restore", "approve", "reject"]);
 export const appealState = pgEnum("appeal_state", ["open", "upheld", "overturned"]);
 
 /** Who may moderate where. scope "global" covers everything; otherwise a community id. */

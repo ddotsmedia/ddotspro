@@ -40,7 +40,7 @@ const people = [
   },
 ] as const;
 
-const { companies, companyStaff, follows, jobs, posts, profiles, users } = schema;
+const { companies, companyStaff, follows, jobs, moderators, posts, profiles, users } = schema;
 const { db, pool } = createDb();
 const auth = createAuth(db);
 const ids: string[] = [];
@@ -59,6 +59,8 @@ for (const { name, email, profile, post } of people) {
 const [leila, noor, priya] = ids;
 const [already] = await db.select().from(follows).where(and(eq(follows.followerId, leila!), eq(follows.followeeId, noor!)));
 if (!already) await db.insert(follows).values({ followerId: leila!, followeeId: noor! });
+// Leila also checks reports, first jobs and companies.
+await db.insert(moderators).values({ userId: leila!, scope: "global" }).onConflictDoNothing();
 const [company] = await db.insert(companies).values({
   slug: "harbour-books", name: "Harbour Books", industry: "Accounting", location: "Dubai, UAE", website: "https://example.com",
   about: "An invented accounting firm for local work.", verification: "verified",

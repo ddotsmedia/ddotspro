@@ -44,6 +44,11 @@ export default async function CompanyPage(props: Props) {
               {c.verified ? t.verified : t.notVerified}
             </p>
           </div>
+          {role && (
+            <Link href={`${home}/company/${c.slug}/staff`} className="btn">
+              {t.staff}
+            </Link>
+          )}
           {role?.canPostJobs && (
             <Link href={`${home}/company/${c.slug}/post-job`} className="btn btn-primary">
               {t.postJob}

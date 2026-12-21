@@ -8,6 +8,7 @@ import { and, desc, eq, inArray, lt, or, schema, type Db } from "@relay/db";
 import { searchFromEnv, sync, type Kind, type SearchIndex } from "@relay/search";
 import websocket from "@fastify/websocket";
 import { ageCheckRoutes, sandboxProvider } from "./age-check.js";
+import { filesFromEnv, type FileStore } from "./files.js";
 import { hiringRoutes } from "./hiring.js";
 import { safetyRoutes } from "./safety.js";
 import { notificationRoutes } from "./notifications.js";
@@ -23,20 +24,28 @@ const errors = { 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 409: ErrorBody 
 const signInFirst = { error: "sign_in_required" };
 const notFound = { error: "not_found" };
 
-const { communities, communityMembers, follows, idempotencyKeys, posts, profiles, users } = schema;
+const { communities, communityMembers, follows, idempotencyKeys, moderators, posts, profiles, users } = schema;
 
-export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
+export function buildApp(db: Db, search: SearchIndex = searchFromEnv(), files: FileStore = filesFromEnv()) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   const auth = createAuth(db);
   const viewerId = (req: Parameters<typeof sessionViewer>[1]) => sessionViewer(auth, req);
   mountAuth(app, auth);
+  /** A suspended member can still sign in, read, and appeal, but changes nothing else. */
+  app.addHook("preHandler", async (req, reply) => {
+    if (req.method === "GET" || req.url.startsWith("/v1/auth/") || req.url.endsWith("/appeal")) return;
+    const viewer = await viewerId(req);
+    if (!viewer) return;
+    const [user] = await db.select({ state: users.state }).from(users).where(eq(users.id, viewer)).limit(1);
+    if (user?.state === "suspended") return reply.code(403).send({ error: "account_suspended" });
+  });
   app.register(workRoutes, { db, viewerId, search });
   app.register(websocket);
   app.register(socialRoutes, { db, viewerId });
   app.register(notificationRoutes, { db, viewerId });
-  app.register(hiringRoutes, { db, viewerId });
+  app.register(hiringRoutes, { db, viewerId, files });
   app.register(safetyRoutes, { db, viewerId, search });
   // Real providers are added per launch country; the sandbox never runs in production.
   app.register(ageCheckRoutes, { db, viewerId, providers: process.env.NODE_ENV === "production" ? [] : [sandboxProvider()] });
@@ -52,11 +61,15 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv()) {
 
   async function viewMe(userId: string) {
     const p = await ownProfile(db, userId);
-    const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
+    const [[user], [moderates]] = await Promise.all([
+      db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1),
+      db.select({ scope: moderators.scope }).from(moderators).where(eq(moderators.userId, userId)).limit(1),
+    ]);
     return {
       userId,
       email: user!.email,
       profile: profileFor(p, userId, noRelation),
+      isModerator: Boolean(moderates),
       audiences: { headline: p.headlineAudience, about: p.aboutAudience, location: p.locationAudience, openToWork: p.openToWorkAudience },
     };
   }

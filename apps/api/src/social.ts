@@ -6,7 +6,7 @@ import { and, desc, eq, lt, or, schema, sql, type Db } from "@relay/db";
 import { decodeCursor, encodeCursor, orderedPair } from "@relay/domain";
 import { notify } from "@relay/notify";
 import { PeopleList, RelationshipView } from "@relay/contracts";
-import { relationship } from "./members.js";
+import { findByHandle, relationship } from "./members.js";
 
 const { blocks, connections, conversations, follows, messages, mutes, profiles } = schema;
 const ErrorBody = z.object({ error: z.string() });
@@ -44,7 +44,7 @@ interface Opts { db: Db; viewerId: (req: FastifyRequest) => Promise<string | nul
 export const socialRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerId }) => {
   /** Resolves a handle for the viewer; someone in a block relationship does not exist to them. */
   async function target(handle: string, viewer: string) {
-    const [p] = await db.select().from(profiles).where(eq(sql`lower(${profiles.handle})`, handle.toLowerCase())).limit(1);
+    const p = await findByHandle(db, handle);
     if (!p || p.userId === viewer) return null;
     const rel = await relationship(db, viewer, p.userId);
     return rel.isBlocked ? null : { profile: p, rel };

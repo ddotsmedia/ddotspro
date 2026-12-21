@@ -213,6 +213,101 @@ test("two members connect, and a block ends it", async ({ page, browser }) => {
   await other.context().close();
 });
 
+test("an applicant shares a work sample, and only the reviewer opens it", async ({ page, browser }) => {
+  await join(page, "Test Designer");
+  await page.goto("/en/jobs");
+  await page.getByRole("link", { name: "Junior accountant" }).click();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText("Your application was sent.")).toBeVisible();
+  const job = page.url();
+
+  await page.goto("/en/me/work-samples");
+  const title = `Sample ${Date.now()}`;
+  await page.getByLabel("Title").fill(title);
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("link", { name: title }).click();
+  await page
+    .getByLabel("File")
+    .setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
+  await page.getByRole("button", { name: "Upload" }).click();
+  await expect(page.getByText("That file cannot be used.")).toBeVisible();
+  await page
+    .getByLabel("File")
+    .setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 test") });
+  await page.getByRole("button", { name: "Upload" }).click();
+  await expect(page.getByRole("heading", { name: "Version 1" })).toBeVisible();
+  await page.getByText("Share", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByText("Not opened yet.")).toBeVisible();
+  await expectAccessible(page);
+
+  const staff = await (await browser.newContext()).newPage();
+  await signIn(staff, "priya@example.com");
+  await staff.goto(`${job}/applicants`);
+  await staff.getByRole("button", { name: /reviewer/ }).waitFor();
+  const become = staff.getByRole("button", { name: "Make reviewer" });
+  if (await become.isVisible()) await become.click();
+  await expect(staff.getByRole("button", { name: "Remove reviewer" })).toBeVisible();
+  await staff.getByRole("link", { name: "Test Designer" }).last().click();
+  await expectAccessible(staff);
+  const download = staff.waitForEvent("download");
+  await staff.getByRole("link", { name: title }).click();
+  expect((await download).suggestedFilename()).toBe("work-sample-v1.pdf");
+  await staff.getByRole("combobox", { name: "Stage" }).selectOption("interview");
+  await staff.getByLabel("Show this stage to the applicant").check();
+  await staff.getByRole("button", { name: "Save" }).click();
+  await expect(staff.getByText("The applicant sees: Interview")).toBeVisible();
+  await staff.context().close();
+
+  await page.reload();
+  await expect(page.getByText("Opened by Priya Raman")).toBeVisible();
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(page.getByText(/^Stopped/)).toBeVisible();
+  await page.goto("/en/me/applications");
+  await expect(page.getByText("Interview")).toBeVisible();
+});
+
+test("a reported post is removed, and its author can appeal", async ({ page, browser }) => {
+  const author = await (await browser.newContext()).newPage();
+  await join(author, "Test Author");
+  const title = `Test report ${Date.now()}`;
+  await author.getByText("Share something").click();
+  await author.getByLabel("Title (optional)").fill(title);
+  await author.getByLabel("Text").fill("Pay me first");
+  await author.getByRole("button", { name: "Publish" }).click();
+  await author.getByRole("link", { name: title }).click();
+  await expect(author.getByRole("heading", { level: 1, name: title })).toBeVisible();
+
+  const reader = await (await browser.newContext()).newPage();
+  await signIn(reader, "noor@example.com");
+  expect((await reader.goto("/en/moderation"))?.status()).toBe(404);
+  await reader.goto(author.url());
+  await reader.getByText("Report", { exact: true }).click();
+  await reader.getByLabel("What is wrong?").selectOption("scam");
+  await reader.getByRole("button", { name: "Send report" }).click();
+  await expect(reader.getByText("Your report was received.")).toBeVisible();
+  await reader.context().close();
+
+  await signIn(page);
+  await page.goto("/en/moderation");
+  await expectAccessible(page);
+  const item = page.getByRole("article").filter({ hasText: title });
+  await item.getByLabel("Decision").selectOption("remove");
+  await item.getByLabel("Reason").fill("Asks for money");
+  await item.getByRole("button", { name: "Save decision" }).click();
+  await expect(item).toHaveCount(0);
+
+  expect((await author.reload())?.status()).toBe(404);
+  await author.goto("/en/notifications");
+  await author.getByRole("link", { name: "There is a decision about your content or account" }).click();
+  await expect(author.getByText("Asks for money")).toBeVisible();
+  await expectAccessible(author);
+  await author.getByLabel("Why this should change").fill("It was a joke between friends.");
+  await author.getByRole("button", { name: "Send appeal" }).click();
+  await expect(author.getByText("Your appeal is waiting for a decision.")).toBeVisible();
+  await author.context().close();
+});
+
 test("a wrong password is explained in the page language", async ({ page }) => {
   await page.goto("/ar/sign-in");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
@@ -275,6 +370,12 @@ for (const scheme of ["light", "dark"] as const) {
       "/ar/networks/accounting",
       "/ar/company/harbour-books",
       "/ar/me/companies",
+      "/ar/me/applications",
+      "/ar/me/work-samples",
+      "/ar/me/decisions",
+      "/ar/me/age-check",
+      "/ar/moderation",
+      "/ar/in/leila-nasser",
     ])
       await visit(path);
   });

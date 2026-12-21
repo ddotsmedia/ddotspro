@@ -12,7 +12,11 @@ const job = {
 
 describe.skipIf(!url)("hiring suite and work samples", () => {
   const { db, pool } = createDb(url);
-  const app = buildApp(db, memoryIndex());
+  const stored = new Map<string, Buffer>();
+  const app = buildApp(db, memoryIndex(), { put: async (key, body) => void stored.set(key, body), get: async (key) => stored.get(key)! });
+  const pdf = (text: string) => Buffer.from(`%PDF-${text}`);
+  const upload = (path: string, who: string, payload: Buffer) =>
+    app.inject({ method: "POST", url: path, headers: { "x-relay-dev-user": who, "content-type": "application/pdf" }, payload });
   const call = (method: "GET" | "PUT" | "POST" | "PATCH" | "DELETE", path: string, who: string, payload?: object) =>
     app.inject({ method, url: path, headers: { "x-relay-dev-user": who }, ...(payload ? { payload } : {}) });
   let jobA = "", jobB = "", jobOther = "", appId = "", sampleId = "", shareId = "";
@@ -52,24 +56,41 @@ describe.skipIf(!url)("hiring suite and work samples", () => {
 
   it("shares one version with one job's reviewers and denies everyone else", async () => {
     sampleId = (await call("POST", "/v1/work-samples", CANDIDATE, { title: "Retail rebrand" })).json().id;
-    const v1 = (await call("POST", `/v1/work-samples/${sampleId}/versions`, CANDIDATE, { fileKey: "samples/c/rebrand-v1.pdf", mime: "application/pdf", bytes: 120000 })).json();
-    await call("POST", `/v1/work-samples/${sampleId}/versions`, CANDIDATE, { fileKey: "samples/c/rebrand-v2.pdf", mime: "application/pdf", bytes: 130000 });
+    const v1 = (await upload(`/v1/work-samples/${sampleId}/versions`, CANDIDATE, pdf("one"))).json();
+    await upload(`/v1/work-samples/${sampleId}/versions`, CANDIDATE, pdf("two"));
     expect((await call("POST", `/v1/work-samples/versions/${v1.id}/shares`, CANDIDATE, { jobId: jobB })).json().error).toBe("apply_first");
     shareId = (await call("POST", `/v1/work-samples/versions/${v1.id}/shares`, CANDIDATE, { jobId: jobA, days: 7 })).json().id;
-    const seen = await call("GET", `/v1/shared-samples/${shareId}`, REVIEWER);
-    expect(seen.json()).toMatchObject({ version: 1, fileKey: "samples/c/rebrand-v1.pdf" });
+    // A file that is not what it says, or another member's sample, is refused.
+    expect((await upload(`/v1/work-samples/${sampleId}/versions`, CANDIDATE, Buffer.from("<script>"))).json().error).toBe("file_type");
+    expect((await upload(`/v1/work-samples/${sampleId}/versions`, REVIEWER, pdf("x"))).statusCode).toBe(404);
+    const queue = (await call("GET", `/v1/jobs/${jobA}/applications`, REVIEWER)).json();
+    expect(queue.items[0].samples).toEqual([{ shareId, title: "Retail rebrand", version: 1 }]);
+    expect((await call("GET", `/v1/jobs/${jobA}/applications`, OWNER)).json().items[0].samples).toEqual([]);
+    const seen = await call("GET", `/v1/shared-samples/${shareId}/file`, REVIEWER);
+    expect(seen.body).toBe("%PDF-one");
+    expect(seen.headers["content-disposition"]).toContain("attachment");
+    expect((await call("GET", `/v1/work-samples/versions/${v1.id}/file`, OWNER)).statusCode).toBe(404);
     // Second recruiter (same employer), reviewer of a second vacancy, and a second employer.
-    expect((await call("GET", `/v1/shared-samples/${shareId}`, RECRUITER2)).statusCode).toBe(404);
-    expect((await call("GET", `/v1/shared-samples/${shareId}`, OWNER)).statusCode).toBe(404);
-    expect((await call("GET", `/v1/shared-samples/${shareId}`, OTHER_EMPLOYER)).statusCode).toBe(404);
+    expect((await call("GET", `/v1/shared-samples/${shareId}/file`, RECRUITER2)).statusCode).toBe(404);
+    expect((await call("GET", `/v1/shared-samples/${shareId}/file`, OWNER)).statusCode).toBe(404);
+    expect((await call("GET", `/v1/shared-samples/${shareId}/file`, OTHER_EMPLOYER)).statusCode).toBe(404);
   });
 
   it("logs every open and stops access on revoke", async () => {
     const log = (await call("GET", `/v1/work-samples/${sampleId}/log`, CANDIDATE)).json();
     expect(log.shares[0]).toMatchObject({ version: 1, state: "live", opens: [{ by: "Hire 1" }] });
     expect((await call("DELETE", `/v1/work-samples/shares/${shareId}`, CANDIDATE)).statusCode).toBe(204);
-    expect((await call("GET", `/v1/shared-samples/${shareId}`, REVIEWER)).statusCode).toBe(404);
+    expect((await call("GET", `/v1/shared-samples/${shareId}/file`, REVIEWER)).statusCode).toBe(404);
     expect((await call("GET", `/v1/work-samples/${sampleId}/log`, CANDIDATE)).json().shares[0].state).toBe("revoked");
+  });
+
+  it("adds staff by profile address, and keeps the last owner", async () => {
+    const add = (payload: object) => call("POST", "/v1/companies/studio-two/staff", OTHER_EMPLOYER, payload);
+    expect((await add({ handle: "hire-1-x", role: "editor" })).statusCode).toBe(204);
+    expect((await add({ handle: "nobody-here", role: "editor" })).json().error).toBe("no_such_person");
+    expect((await add({ userId: OTHER_EMPLOYER, role: "editor" })).json().error).toBe("last_owner");
+    expect((await call("GET", "/v1/companies/studio-two/staff", REVIEWER)).json().items).toHaveLength(2);
+    expect((await call("GET", "/v1/companies/studio-two/staff", CANDIDATE)).statusCode).toBe(404);
   });
 
   it("removes a reviewer's access when they leave the job", async () => {

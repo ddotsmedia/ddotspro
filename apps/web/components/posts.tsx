@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { Dictionary, Locale } from "../lib/i18n";
 import { getMe } from "../lib/api";
 import { ActionButton } from "./forms";
+import { Report } from "./report";
 
 const UNITS = [
   ["day", 86_400],
@@ -112,6 +113,7 @@ export async function PostCard({ t, locale, post, full }: Props & { post: PostVi
           />
         )}
       </div>
+      {full && me && !post.isMine && <Report t={t} kind="post" id={post.id} />}
     </article>
   );
 }

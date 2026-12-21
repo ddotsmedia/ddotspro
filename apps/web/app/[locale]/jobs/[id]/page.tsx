@@ -54,6 +54,11 @@ export default async function JobPage(props: Props) {
           </div>
         )}
       </article>
+      {role && (
+        <Link href={`${home}/jobs/${job.id}/applicants`} className="btn self-start">
+          {t.applicants}
+        </Link>
+      )}
       {isOpen && !role && me && <ApplyForm t={t} jobId={job.id} />}
       {isOpen && !me && (
         <Link href={`${home}/sign-in`} className="btn btn-primary self-start">

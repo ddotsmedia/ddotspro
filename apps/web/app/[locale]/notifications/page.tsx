@@ -17,6 +17,8 @@ function linkFor({ kind, subjectId, actor }: Notifications["items"][number]) {
   if (kind === "connection_accepted" && actor) return `/in/${actor.handle}`;
   if (kind === "message_request" && subjectId) return `/messages/${subjectId}`;
   if ((kind === "reply" || kind === "answer_selected") && subjectId) return `/posts/${subjectId}`;
+  if (kind === "moderation") return "/me/decisions";
+  if (kind === "application_update") return "/me/applications";
   return null;
 }
 

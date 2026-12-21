@@ -50,7 +50,7 @@ export function Field(props: { label: string; hint?: string; children: (id: stri
   );
 }
 
-const Check = ({ name, label, ...rest }: { name: string; label: string } & Record<string, unknown>) => (
+export const Check = ({ name, label, ...rest }: { name: string; label: string } & Record<string, unknown>) => (
   <label className="flex min-h-11 items-center gap-3">
     <input type="checkbox" name={name} className="size-5 accent-brand" {...rest} />
     {label}

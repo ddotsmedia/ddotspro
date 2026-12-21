@@ -2,13 +2,14 @@ import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import {
-  AddStaffBody, ApplyBody, CompanyView, CreateCompanyBody, CreateJobBody, JobsPage, JobsQuery, JobView, ReportBody, VerificationBody,
+  AddStaffBody, ApplyBody, CompanyView, CreateCompanyBody, CreateJobBody, JobsPage, JobsQuery, JobView, ReportBody, StaffList, VerificationBody,
 } from "@relay/contracts";
 import { decodeCursor, encodeCursor } from "@relay/domain";
 import { and, desc, eq, lt, or, schema, sql, type Db } from "@relay/db";
 import { sync, type Kind, type SearchIndex } from "@relay/search";
+import { findByHandle } from "./members.js";
 
-const { companies, companyStaff, jobs, jobApplications, jobReports } = schema;
+const { companies, companyStaff, jobs, jobApplications, jobReports, profiles } = schema;
 const ErrorBody = z.object({ error: z.string() });
 const errors = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody, 409: ErrorBody };
 /** Distinct member reports that pull an open job back into review. */
@@ -67,14 +68,31 @@ export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, search,
     };
   });
 
+  const ownersOf = async (companyId: string) =>
+    (await db.select({ id: companyStaff.userId }).from(companyStaff).where(and(eq(companyStaff.companyId, companyId), eq(companyStaff.role, "owner")))).length;
+
+  app.get("/v1/companies/:slug/staff", { schema: { params: z.object({ slug: z.string() }), response: { 200: StaffList, ...errors } } }, async (req, reply) => {
+    const c = await bySlug(req.params.slug);
+    if (!c || !(await roleIn(c.id, await viewerId(req)))) return reply.code(404).send({ error: "not_found" });
+    const items = await db.select({ userId: profiles.userId, handle: profiles.handle, name: profiles.displayName, role: companyStaff.role }).from(companyStaff)
+      .innerJoin(profiles, eq(profiles.userId, companyStaff.userId)).where(eq(companyStaff.companyId, c.id)).orderBy(profiles.displayName);
+    return { items };
+  });
+
   app.post("/v1/companies/:slug/staff", { schema: { params: z.object({ slug: z.string() }), body: AddStaffBody, response: { 204: z.null(), ...errors } } }, async (req, reply) => {
     const c = await bySlug(req.params.slug);
     if (!c) return reply.code(404).send({ error: "not_found" });
     const role = await roleIn(c.id, await viewerId(req));
     if (!role || !CAN_MANAGE.includes(role)) return reply.code(403).send({ error: "not_allowed" });
-    if (req.body.role === "owner" && role !== "owner") return reply.code(403).send({ error: "not_allowed" });
-    await db.insert(companyStaff).values({ companyId: c.id, ...req.body })
-      .onConflictDoUpdate({ target: [companyStaff.companyId, companyStaff.userId], set: { role: req.body.role } });
+    const { body } = req;
+    if (body.role === "owner" && role !== "owner") return reply.code(403).send({ error: "not_allowed" });
+    const userId = "userId" in body ? body.userId : (await findByHandle(db, body.handle))?.userId;
+    if (!userId) return reply.code(404).send({ error: "no_such_person" });
+    // The last owner cannot be given a smaller role, by themselves or anyone else.
+    const now = await roleIn(c.id, userId);
+    if (now === "owner" && body.role !== "owner" && (role !== "owner" || (await ownersOf(c.id)) <= 1)) return reply.code(409).send({ error: "last_owner" });
+    await db.insert(companyStaff).values({ companyId: c.id, userId, role: body.role })
+      .onConflictDoUpdate({ target: [companyStaff.companyId, companyStaff.userId], set: { role: body.role } });
     return reply.code(204).send(null);
   });
 
@@ -85,8 +103,7 @@ export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, search,
     if (!role || !CAN_MANAGE.includes(role)) return reply.code(403).send({ error: "not_allowed" });
     const target = await roleIn(c.id, req.params.userId);
     if (target === "owner") {
-      const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(companyStaff).where(and(eq(companyStaff.companyId, c.id), eq(companyStaff.role, "owner")));
-      if (role !== "owner" || (n?.n ?? 0) <= 1) return reply.code(409).send({ error: "last_owner" });
+      if (role !== "owner" || (await ownersOf(c.id)) <= 1) return reply.code(409).send({ error: "last_owner" });
     }
     await db.delete(companyStaff).where(and(eq(companyStaff.companyId, c.id), eq(companyStaff.userId, req.params.userId)));
     return reply.code(204).send(null);

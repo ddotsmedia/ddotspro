@@ -50,6 +50,7 @@ export const FeedPage = z.object({ items: z.array(PostView), nextCursor: z.strin
 export type FeedPage = z.infer<typeof FeedPage>;
 
 export const PublicProfile = z.object({
+  userId: z.uuid(),
   handle: z.string(),
   displayName: z.string(),
   headline: z.string().nullable(),
@@ -62,6 +63,8 @@ export const PublicProfile = z.object({
 export type PublicProfile = z.infer<typeof PublicProfile>;
 export * from "./work.js";
 export * from "./community.js";
+export * from "./hiring.js";
+export * from "./safety.js";
 
 /** Who may see each profile field that has its own setting. */
 export const ProfileAudiences = z.object({ headline: Audience, about: Audience, location: Audience, openToWork: Audience });
@@ -72,6 +75,7 @@ export const Me = z.object({
   userId: z.uuid(),
   email: z.string(),
   profile: PublicProfile,
+  isModerator: z.boolean(),
   audiences: ProfileAudiences,
 });
 export type Me = z.infer<typeof Me>;

@@ -73,6 +73,20 @@ export default async function Profile(props: Props) {
             <Link href={`${home}/me/edit`} className="btn btn-primary">
               {t.editProfile}
             </Link>
+            <Link href={`${home}/me/applications`} className="btn">
+              {t.myApplications}
+            </Link>
+            <Link href={`${home}/me/work-samples`} className="btn">
+              {t.workSamples}
+            </Link>
+            <Link href={`${home}/me/companies`} className="btn">
+              {t.myCompanies}
+            </Link>
+            {me?.isModerator && (
+              <Link href={`${home}/moderation`} className="btn">
+                {t.moderation}
+              </Link>
+            )}
           </div>
         )}
         {me && !asGuest && !profile.isMe && <PersonActions t={t} home={home} profile={profile} />}
