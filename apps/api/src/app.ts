@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { CreatePostBody, FeedPage, FeedQuery, PostView, PublicProfile } from "@relay/contracts";
 import { canSee, decodeCursor, encodeCursor } from "@relay/domain";
-import { schema, type Db } from "@relay/db";
-import { viewerId } from "./auth.js";
+import { and, desc, eq, inArray, lt, or, schema, sql, type Db } from "@relay/db";
+import { createAuth, mountAuth, viewerId as sessionViewer } from "./auth.js";
 
 const ErrorBody = z.object({ error: z.string() });
 const errors = { 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 409: ErrorBody };
@@ -17,8 +16,20 @@ export function buildApp(db: Db) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+  const auth = createAuth(db);
+  const viewerId = (req: Parameters<typeof sessionViewer>[1]) => sessionViewer(auth, req);
+  mountAuth(app, auth);
 
   app.get("/v1/health", async () => ({ ok: true }));
+
+  app.get(
+    "/v1/me",
+    { schema: { response: { 200: z.object({ userId: z.string() }), ...errors } } },
+    async (req, reply) => {
+      const userId = await viewerId(req);
+      return userId ? { userId } : reply.code(401).send({ error: "sign_in_required" });
+    },
+  );
 
   async function relationship(a: string | null, b: string) {
     if (!a || a === b) return { isConnected: false, isBlocked: false };
@@ -36,7 +47,7 @@ export function buildApp(db: Db) {
     "/v1/profiles/:handle",
     { schema: { params: z.object({ handle: z.string() }), response: { 200: PublicProfile, ...errors } } },
     async (req, reply) => {
-      const viewer = viewerId(req);
+      const viewer = await viewerId(req);
       const [p] = await db.select().from(profiles).where(eq(sql`lower(${profiles.handle})`, req.params.handle.toLowerCase())).limit(1);
       if (!p) return reply.code(404).send({ error: "not_found" });
       const rel = await relationship(viewer, p.userId);
@@ -57,7 +68,7 @@ export function buildApp(db: Db) {
     "/v1/posts",
     { schema: { body: CreatePostBody, response: { 201: PostView, ...errors } } },
     async (req, reply) => {
-      const actor = viewerId(req);
+      const actor = await viewerId(req);
       if (!actor) return reply.code(401).send({ error: "sign_in_required" });
       const key = req.headers["idempotency-key"];
       const digest = createHash("sha256").update(JSON.stringify(req.body)).digest("hex");
@@ -93,7 +104,7 @@ export function buildApp(db: Db) {
     "/v1/feed",
     { schema: { querystring: FeedQuery, response: { 200: FeedPage, ...errors } } },
     async (req, reply) => {
-      const actor = viewerId(req);
+      const actor = await viewerId(req);
       if (!actor) return reply.code(401).send({ error: "sign_in_required" });
       let cursor;
       try { cursor = decodeCursor(req.query.cursor); } catch { return reply.code(400).send({ error: "invalid_cursor" }); }

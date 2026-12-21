@@ -66,4 +66,24 @@ describe.skipIf(!url)("API against PostgreSQL", () => {
   it("requires a signed-in member to post", async () => {
     expect((await app.inject({ method: "POST", url: "/v1/posts", payload: { body: "x" } })).statusCode).toBe(401);
   });
+
+  it("signs up with email and password, then uses the session cookie", async () => {
+    const up = await app.inject({
+      method: "POST", url: "/v1/auth/sign-up/email",
+      headers: { origin: "http://localhost:3000" },
+      payload: { name: "Sara Haddad", email: "sara@example.com", password: "correct-horse-battery" },
+    });
+    expect(up.statusCode).toBe(200);
+    const cookie = up.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const me = await app.inject({ url: "/v1/me", headers: { cookie } });
+    expect(me.statusCode).toBe(200);
+    expect(me.json().userId).toMatch(/^[0-9a-f-]{36}$/);
+    const bad = await app.inject({
+      method: "POST", url: "/v1/auth/sign-in/email",
+      headers: { origin: "http://localhost:3000" },
+      payload: { email: "sara@example.com", password: "wrong-password-123" },
+    });
+    expect(bad.statusCode).toBe(401);
+    expect((await app.inject({ url: "/v1/me" })).statusCode).toBe(401);
+  });
 });

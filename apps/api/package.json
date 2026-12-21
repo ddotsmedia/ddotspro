@@ -12,7 +12,7 @@
     "@relay/contracts": "workspace:*",
     "@relay/db": "workspace:*",
     "@relay/domain": "workspace:*",
-    "drizzle-orm": "^0.45.4",
+    "better-auth": "^1.7.31",
     "fastify": "^5.12.10",
     "fastify-type-provider-zod": "^7.0.0",
     "zod": "^4.6.7"
