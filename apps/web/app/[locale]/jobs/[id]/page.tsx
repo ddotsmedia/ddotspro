@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ActionButton } from "../../../../components/forms";
 import { JobFacts } from "../../../../components/jobs";
+import { SaveButton } from "../../../../components/saves";
 import { ApplyForm, ReportForm } from "../../../../components/work-forms";
 import { apiGet, getMe } from "../../../../lib/api";
 import { open, type PageProps } from "../../../../lib/page";
@@ -42,6 +43,11 @@ export default async function JobPage(props: Props) {
         <p dir="auto" className="mt-4 break-words whitespace-pre-line">
           {job.description}
         </p>
+        {me && (
+          <div className="mt-4">
+            <SaveButton t={t} kind="job" id={job.id} />
+          </div>
+        )}
         {role?.canPostJobs && (isOpen || job.state === "in_review") && (
           <div className="mt-4">
             <ActionButton

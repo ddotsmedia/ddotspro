@@ -14,6 +14,7 @@ import { safetyRoutes } from "./safety.js";
 import { notificationRoutes } from "./notifications.js";
 import { socialRoutes } from "./social.js";
 import { communityRoutes } from "./community.js";
+import { careerRoutes } from "./career.js";
 import { connectedTo, notBlocked, notMuted, readablePost, viewPosts, type FoundPost } from "./posts.js";
 import { workRoutes } from "./work.js";
 import { createAuth, mountAuth, viewerId as sessionViewer } from "./auth.js";
@@ -50,6 +51,7 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv(), files: F
   // Real providers are added per launch country; the sandbox never runs in production.
   app.register(ageCheckRoutes, { db, viewerId, providers: process.env.NODE_ENV === "production" ? [] : [sandboxProvider()] });
   app.register(communityRoutes, { db, viewerId });
+  app.register(careerRoutes, { db, viewerId });
 
   app.get("/v1/health", async () => ({ ok: true }));
 

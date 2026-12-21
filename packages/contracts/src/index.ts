@@ -65,6 +65,7 @@ export * from "./work.js";
 export * from "./community.js";
 export * from "./hiring.js";
 export * from "./safety.js";
+export * from "./career.js";
 
 /** Who may see each profile field that has its own setting. */
 export const ProfileAudiences = z.object({ headline: Audience, about: Audience, location: Audience, openToWork: Audience });

@@ -245,3 +245,4 @@ export * from "./schema-hiring.js";
 export * from "./schema-safety.js";
 export * from "./schema-age.js";
 export * from "./schema-community.js";
+export * from "./schema-career.js";

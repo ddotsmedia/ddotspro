@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PersonActions } from "../../../../components/people";
 import { Avatar, PostList } from "../../../../components/posts";
+import { Skills } from "../../../../components/skills";
 import { apiGet, getMe } from "../../../../lib/api";
 import { open, type PageProps } from "../../../../lib/page";
 
@@ -73,6 +74,9 @@ export default async function Profile(props: Props) {
             <Link href={`${home}/me/edit`} className="btn btn-primary">
               {t.editProfile}
             </Link>
+            <Link href={`${home}/saved`} className="btn">
+              {t.savedItems}
+            </Link>
             <Link href={`${home}/me/applications`} className="btn">
               {t.myApplications}
             </Link>
@@ -99,6 +103,7 @@ export default async function Profile(props: Props) {
           </p>
         </section>
       )}
+      {!asGuest && <Skills t={t} handle={handle} isMe={profile.isMe} signedIn={Boolean(me)} />}
       <section className="flex flex-col gap-4">
         <h2 className="text-xl">{t.posts}</h2>
         <PostList t={t} locale={locale} page={posts} path={asGuest ? `${path}?as=guest` : path} />
