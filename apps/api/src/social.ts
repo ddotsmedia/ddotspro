@@ -4,6 +4,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { and, desc, eq, lt, or, schema, sql, type Db } from "@relay/db";
 import { decodeCursor, encodeCursor, orderedPair } from "@relay/domain";
+import { notify } from "@relay/notify";
 import { relationship } from "./members.js";
 
 const { blocks, connections, conversations, follows, messages, mutes, profiles } = schema;
@@ -71,8 +72,10 @@ export const socialRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
     const [low, high] = orderedPair(viewer, other);
     if (!c) {
       await db.insert(connections).values({ userLow: low, userHigh: high, requestedBy: viewer, note: noteOf(req.body) }).onConflictDoNothing();
+      await notify(db, { userId: other, kind: "connection_request", actorId: viewer, dedupeKey: `connection_request:${viewer}` });
     } else if (c.state === "pending" && c.requestedBy !== viewer) {
       await db.update(connections).set({ state: "accepted", updatedAt: new Date() }).where(pairWhere(viewer, other));
+      await notify(db, { userId: other, kind: "connection_accepted", actorId: viewer, dedupeKey: `connection_accepted:${viewer}` });
     } else if (c.state === "declined" && c.requestedBy === viewer) {
       // The other member said no; asking again is not allowed (they can still ask you).
       return reply.code(409).send({ error: "request_declined" });
@@ -187,7 +190,10 @@ export const socialRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
     const delivered = result.conv.state === "accepted";
     if (result.fresh) {
       if (delivered) deliver(other, { type: "message", message: view });
-      else if (result.conv.requestedBy === viewer) deliver(other, { type: "message_request", conversationId: result.conv.id, from: viewer });
+      else if (result.conv.requestedBy === viewer) {
+        deliver(other, { type: "message_request", conversationId: result.conv.id, from: viewer });
+        await notify(db, { userId: other, kind: "message_request", actorId: viewer, subjectId: result.conv.id, dedupeKey: `message_request:${result.conv.id}` });
+      }
     }
     return reply.code(201).send({ ...view, delivered });
   });
