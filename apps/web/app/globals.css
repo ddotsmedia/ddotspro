@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #102c36;
+  --color-teal: #086a62;
+  --color-teal-soft: #e3f1ee;
+  --color-canvas: #f5f4ef;
+  --color-line: #e3e1d9;
+  --color-muted: #5b6b70;
+  --color-coral: #a33b24;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", sans-serif;
+}
+
+body { background: var(--color-canvas); color: var(--color-ink); }

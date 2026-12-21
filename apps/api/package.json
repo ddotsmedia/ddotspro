@@ -1,0 +1,21 @@
+{
+  "name": "@relay/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@relay/contracts": "workspace:*",
+    "@relay/db": "workspace:*",
+    "@relay/domain": "workspace:*",
+    "@relay/search": "workspace:*",
+    "better-auth": "^1.7.31",
+    "fastify": "^5.12.10",
+    "fastify-type-provider-zod": "^7.0.0",
+    "zod": "^4.6.7"
+  }
+}
