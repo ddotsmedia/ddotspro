@@ -48,3 +48,9 @@ export type PeopleList = z.infer<typeof PeopleList>;
 /** A company the signed-in member works on, with what their role allows. */
 export const MyCompany = z.object({ slug: z.string(), name: z.string(), role: z.string(), canPostJobs: z.boolean() });
 export type MyCompany = z.infer<typeof MyCompany>;
+
+/** Members worth following, with how many networks they share with the viewer. */
+export const SuggestionList = z.object({
+  items: z.array(z.object({ handle: z.string(), name: z.string(), headline: z.string().nullable(), sharedNetworks: z.number().int() })),
+});
+export type SuggestionList = z.infer<typeof SuggestionList>;

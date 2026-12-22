@@ -1,12 +1,13 @@
 import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { AddSkillBody, CreateEventBody, EventsQuery, EventView, SavedItem, SaveKind, SkillView } from "@relay/contracts";
+import { AddSkillBody, CreateEventBody, EventsQuery, EventView, ExperienceBody, ExperienceView, SavedItem, SaveKind, SkillView } from "@relay/contracts";
 import { and, asc, desc, eq, gte, inArray, or, schema, sql, type Db, type SQL } from "@relay/db";
+import { canSee } from "@relay/domain";
 import { findByHandle, isDuplicate, ownProfile, relationship } from "./members.js";
 import { readablePost } from "./posts.js";
 
-const { blocks, companies, endorsements, eventAttendees, events, jobs, posts, profiles, saves, skills, users } = schema;
+const { blocks, companies, endorsements, eventAttendees, events, experiences, jobs, posts, profiles, saves, skills, users } = schema;
 const ErrorBody = z.object({ error: z.string() });
 const errors = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody, 409: ErrorBody };
 const signInFirst = { error: "sign_in_required" };
@@ -15,15 +16,22 @@ const Done = z.object({ ok: z.literal(true) });
 const done = { ok: true as const };
 const MAX_SKILLS = 50;
 
-interface Opts { db: Db; viewerId: (req: FastifyRequest) => Promise<string | null> }
+const MAX_EXPERIENCES = 50;
+
+interface Opts {
+  db: Db;
+  viewerId: (req: FastifyRequest) => Promise<string | null>;
+  /** Skills and public experience are part of how a person is found. */
+  reindexPerson: (userId: string) => Promise<void>;
+}
 
 /** Neither side blocked the other, and the member is not suspended. */
 const visibleMember = (viewer: string | null, column: SQL | typeof events.hostId) => sql`exists (select 1 from ${users} where ${users.id} = ${column} and ${users.state} <> 'suspended')
   ${viewer ? sql`and not exists (select 1 from ${blocks} where (${blocks.blockerId} = ${viewer} and ${blocks.blockedId} = ${column})
     or (${blocks.blockedId} = ${viewer} and ${blocks.blockerId} = ${column}))` : sql``}`;
 
-/** Skills and endorsements, events with RSVPs, and saved items. */
-export const careerRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerId }) => {
+/** Skills and endorsements, experience, events with RSVPs, and saved items. */
+export const careerRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewerId, reindexPerson }) => {
   // Skills
 
   const handleParams = z.object({ handle: z.string().min(1).max(40) });
@@ -49,6 +57,7 @@ export const careerRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
     if ((count?.n ?? 0) >= MAX_SKILLS) return reply.code(409).send({ error: "too_many_skills" });
     try {
       const [row] = await db.insert(skills).values({ userId, name: req.body.name }).returning({ id: skills.id });
+      await reindexPerson(userId);
       return reply.code(201).send(row!);
     } catch (e) {
       if (isDuplicate(e)) return reply.code(409).send({ error: "skill_exists" });
@@ -60,6 +69,7 @@ export const careerRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
     const userId = await viewerId(req);
     if (!userId) return reply.code(401).send(signInFirst);
     const gone = await db.delete(skills).where(and(eq(skills.id, req.params.id), eq(skills.userId, userId))).returning({ id: skills.id });
+    if (gone.length) await reindexPerson(userId);
     return gone.length ? done : reply.code(404).send(notFound);
   });
 
@@ -86,6 +96,57 @@ export const careerRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
       },
     });
   }
+
+  // Experience
+
+  app.get("/v1/profiles/:handle/experience", {
+    schema: { params: handleParams, querystring: z.object({ as: z.literal("guest").optional() }), response: { 200: z.array(ExperienceView), ...errors } },
+  }, async (req, reply) => {
+    const viewer = req.query.as === "guest" ? null : await viewerId(req);
+    const p = await findByHandle(db, req.params.handle);
+    if (!p) return reply.code(404).send(notFound);
+    const rel = await relationship(db, viewer, p.userId);
+    if (rel.isBlocked) return reply.code(404).send(notFound);
+    const rows = await db.select().from(experiences).where(eq(experiences.userId, p.userId))
+      .orderBy(sql`${experiences.endMonth} desc nulls first`, desc(experiences.startMonth), asc(experiences.createdAt));
+    return rows.filter((e) => canSee(e.audience, p.userId, { userId: viewer, isRecruiter: rel.isRecruiter }, rel))
+      .map(({ id, kind, title, organization, startMonth, endMonth, description, audience }) =>
+        ({ id, kind, title, organization, startMonth, endMonth, description, audience: viewer === p.userId ? audience : null }));
+  });
+
+  const backwards = (b: ExperienceBody) => b.endMonth !== undefined && b.endMonth < b.startMonth;
+
+  app.post("/v1/me/experience", { schema: { body: ExperienceBody, response: { 201: z.object({ id: z.uuid() }), ...errors } } }, async (req, reply) => {
+    const userId = await viewerId(req);
+    if (!userId) return reply.code(401).send(signInFirst);
+    if (backwards(req.body)) return reply.code(400).send({ error: "ends_before_start" });
+    await ownProfile(db, userId);
+    const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(experiences).where(eq(experiences.userId, userId));
+    if ((count?.n ?? 0) >= MAX_EXPERIENCES) return reply.code(409).send({ error: "too_many_experiences" });
+    const [row] = await db.insert(experiences).values({ ...req.body, userId }).returning({ id: experiences.id });
+    await reindexPerson(userId);
+    return reply.code(201).send(row!);
+  });
+
+  /** Replaces the whole entry, so a field left out becomes empty. */
+  app.put("/v1/me/experience/:id", { schema: { params: idParams, body: ExperienceBody, response: { 200: Done, ...errors } } }, async (req, reply) => {
+    const userId = await viewerId(req);
+    if (!userId) return reply.code(401).send(signInFirst);
+    if (backwards(req.body)) return reply.code(400).send({ error: "ends_before_start" });
+    const { endMonth = null, description = null, ...rest } = req.body;
+    const hit = await db.update(experiences).set({ ...rest, endMonth, description })
+      .where(and(eq(experiences.id, req.params.id), eq(experiences.userId, userId))).returning({ id: experiences.id });
+    if (hit.length) await reindexPerson(userId);
+    return hit.length ? done : reply.code(404).send(notFound);
+  });
+
+  app.delete("/v1/me/experience/:id", { schema: { params: idParams, response: { 200: Done, ...errors } } }, async (req, reply) => {
+    const userId = await viewerId(req);
+    if (!userId) return reply.code(401).send(signInFirst);
+    const gone = await db.delete(experiences).where(and(eq(experiences.id, req.params.id), eq(experiences.userId, userId))).returning({ id: experiences.id });
+    if (gone.length) await reindexPerson(userId);
+    return gone.length ? done : reply.code(404).send(notFound);
+  });
 
   // Events
 

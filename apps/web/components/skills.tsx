@@ -18,7 +18,7 @@ export async function Skills({ t, handle, isMe, signedIn }: { t: Dictionary; han
             <bdi className="font-semibold">{s.name}</bdi>
             {s.endorsements > 0 && <span className="tag">{s.endorsements}</span>}
             {isMe ? (
-              <ActionButton t={t} label={t.removeSkill} method="DELETE" path={`/me/skills/${s.id}`} />
+              <ActionButton t={t} label={t.removeSkill} method="DELETE" path={`/me/skills/${s.id}`} describe={s.name} className="text-btn text-danger" />
             ) : (
               signedIn && (
                 <ActionButton
@@ -34,13 +34,18 @@ export async function Skills({ t, handle, isMe, signedIn }: { t: Dictionary; han
         ))}
       </ul>
       {isMe && (
-        <ActionForm
-          t={t}
-          fields={[{ name: "name", label: t.skillName, max: 60 }]}
-          action={t.addSkill}
-          method="POST"
-          path="/me/skills"
-        />
+        <details>
+          <summary className="text-btn text-brand">{t.addSkill}</summary>
+          <div className="pt-3">
+            <ActionForm
+              t={t}
+              fields={[{ name: "name", label: t.skillName, max: 60 }]}
+              action={t.add}
+              method="POST"
+              path="/me/skills"
+            />
+          </div>
+        </details>
       )}
     </section>
   );

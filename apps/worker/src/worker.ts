@@ -2,7 +2,7 @@ import { Queue, Worker, type Job } from "bullmq";
 import nodemailer from "nodemailer";
 import { notify, queueDigest, sendPending, type NotifyInput } from "@relay/notify";
 import { createDb, eq, schema } from "@relay/db";
-import { searchFromEnv, sync, type Kind } from "@relay/search";
+import { reindexAll, searchFromEnv, sync, type Kind } from "@relay/search";
 
 /** Background jobs: notifications, digests, file scans, feed fan-out. Each job is idempotent. */
 const { db } = createDb();
@@ -35,18 +35,8 @@ const worker = new Worker(
         await sync(db, search, kind, id);
         return { synced: true };
       }
-      case "search-reindex-all": {
-        // Full repair pass: every record is re-read, so anything no longer public is removed.
-        const sources: [Kind, Promise<{ id: string }[]>][] = [
-          ["person", db.select({ id: schema.profiles.userId }).from(schema.profiles)],
-          ["post", db.select({ id: schema.posts.id }).from(schema.posts)],
-          ["company", db.select({ id: schema.companies.id }).from(schema.companies)],
-          ["job", db.select({ id: schema.jobs.id }).from(schema.jobs)],
-        ];
-        let n = 0;
-        for (const [kind, rows] of sources) for (const { id } of await rows) { await sync(db, search, kind, id); n++; }
-        return { synced: n };
-      }
+      case "search-reindex-all":
+        return { synced: await reindexAll(db, search) };
       default:
         throw new Error(`Unknown job ${job.name}`);
     }
@@ -54,10 +44,11 @@ const worker = new Worker(
   { connection },
 );
 
-// Recurring work: digests hourly (each member is due on their own period), email every minute.
+// Recurring work: digests hourly (each member is due on their own period), email every minute, search repair daily.
 const queue = new Queue("relay", { connection });
 await queue.upsertJobScheduler("digests", { every: 60 * 60 * 1000 }, { name: "digests" });
 await queue.upsertJobScheduler("send-email", { every: 60 * 1000 }, { name: "send-email" });
+await queue.upsertJobScheduler("search-reindex-all", { every: 24 * 60 * 60 * 1000 }, { name: "search-reindex-all" });
 
 worker.on("failed", (job, err) => console.error("job failed", job?.id, err.message));
 console.log("Relay worker running");

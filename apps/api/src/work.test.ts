@@ -47,6 +47,11 @@ describe.skipIf(!url)("companies and jobs", () => {
     const second = await post("/v1/companies/gulf-ledger/jobs", OWNER, { ...job, title: "Payroll lead" });
     expect(second.json().state).toBe("open");
     expect((await app.inject({ url: "/v1/jobs?limit=1" })).json().nextCursor).not.toBeNull();
+    const count = async (query: string) => (await app.inject({ url: `/v1/jobs?${query}` })).json().items.length;
+    const all = await count("");
+    expect(all).toBeGreaterThan(1);
+    expect(await count("q=PAYROLL+gulf&location=dub&mode=hybrid")).toBe(all);
+    for (const miss of ["q=payroll+nurse", "location=paris", "mode=remote", "q=%25", "q=_"]) expect(await count(miss)).toBe(0);
   });
 
   it("cuts a removed staff member off on their next request", async () => {

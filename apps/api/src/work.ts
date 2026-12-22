@@ -5,7 +5,7 @@ import {
   AddStaffBody, ApplyBody, CompanyView, CreateCompanyBody, CreateJobBody, JobsPage, JobsQuery, JobView, ReportBody, StaffList, VerificationBody,
 } from "@relay/contracts";
 import { decodeCursor, encodeCursor } from "@relay/domain";
-import { and, desc, eq, lt, or, schema, sql, type Db } from "@relay/db";
+import { and, desc, eq, lt, or, schema, sql, type Db, type SQL } from "@relay/db";
 import { sync, type Kind, type SearchIndex } from "@relay/search";
 import { findByHandle } from "./members.js";
 
@@ -138,7 +138,15 @@ export const workRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, search,
   app.get("/v1/jobs", { schema: { querystring: JobsQuery, response: { 200: JobsPage, ...errors } } }, async (req, reply) => {
     let cursor;
     try { cursor = decodeCursor(req.query.cursor); } catch { return reply.code(400).send({ error: "invalid_cursor" }); }
-    const conds = [eq(jobs.state, "open")];
+    const { q, location, mode } = req.query;
+    /** Typed text is matched as it is, so % and _ are not wildcards. */
+    const has = (column: SQL | typeof jobs.title, words: string) => sql`${column} ilike ${`%${words.replace(/[\\%_]/g, "\\$&")}%`}`;
+    const conds: SQL[] = [eq(jobs.state, "open")];
+    for (const word of q?.split(/\s+/).filter(Boolean) ?? []) {
+      conds.push(has(sql`concat_ws(' ', ${jobs.title}, ${companies.name}, ${jobs.description})`, word));
+    }
+    if (location) conds.push(has(sql`${jobs.location}`, location));
+    if (mode) conds.push(eq(jobs.workMode, mode));
     if (cursor) {
       const at = new Date(cursor.createdAt);
       conds.push(or(lt(jobs.publishedAt, at), and(eq(jobs.publishedAt, at), lt(jobs.id, cursor.id)))!);

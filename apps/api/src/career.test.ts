@@ -12,7 +12,7 @@ const BLOCKED = "00000000-0000-4000-8000-0000000000e4";
 describe.skipIf(!url)("skills, events and saved items", () => {
   const { db, pool } = createDb(url);
   const app = buildApp(db);
-  const call = (method: "GET" | "POST" | "PUT" | "DELETE", path: string, who: string | null, payload?: object) =>
+  const call = (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, who: string | null, payload?: object) =>
     app.inject({ method, url: path, headers: who ? { "x-relay-dev-user": who } : {}, ...(payload && { payload }) });
   let handle = "";
   const soon = () => new Date(Date.now() + 86_400_000).toISOString();
@@ -40,6 +40,54 @@ describe.skipIf(!url)("skills, events and saved items", () => {
       { id: skill, name: "Auditing", endorsements: 1, endorsedByMe: true },
     ]);
     expect((await call("GET", `/v1/profiles/${handle}/skills`, BLOCKED)).statusCode).toBe(404);
+  });
+
+  it("shows each experience entry only to its audience", async () => {
+    const entry = { kind: "work", title: "Auditor", organization: "Hidden Ledger", startMonth: "2020-01", audience: "connections" };
+    expect((await call("POST", "/v1/me/experience", null, entry)).statusCode).toBe(401);
+    expect((await call("POST", "/v1/me/experience", OWNER, { ...entry, startMonth: "2020-13" })).statusCode).toBe(400);
+    expect((await call("POST", "/v1/me/experience", OWNER, { ...entry, endMonth: "2019-12" })).json()).toEqual({ error: "ends_before_start" });
+    const id = (await call("POST", "/v1/me/experience", OWNER, entry)).json().id as string;
+    const seen = async (who: string | null) => (await call("GET", `/v1/profiles/${handle}/experience`, who)).json();
+    expect(await seen(OWNER)).toMatchObject([{ id, endMonth: null, audience: "connections" }]);
+    expect(await seen(FRIEND)).toMatchObject([{ id, audience: null }]);
+    expect(await seen(STRANGER)).toEqual([]);
+    expect(await seen(null)).toEqual([]);
+    expect((await call("GET", `/v1/profiles/${handle}/experience`, BLOCKED)).statusCode).toBe(404);
+    const search = async () => (await call("GET", "/v1/search?q=hidden+ledger", null)).json().items;
+    expect(await search()).toEqual([]);
+
+    expect((await call("PUT", `/v1/me/experience/${id}`, FRIEND, entry)).statusCode).toBe(404);
+    expect((await call("PUT", `/v1/me/experience/${id}`, OWNER, { ...entry, audience: "everyone", endMonth: "2021-01" })).statusCode).toBe(200);
+    expect(await seen(null)).toMatchObject([{ id, endMonth: "2021-01" }]);
+    expect(await search()).toHaveLength(1);
+    expect((await call("DELETE", `/v1/me/experience/${id}`, OWNER)).statusCode).toBe(200);
+    expect(await search()).toEqual([]);
+  });
+
+  it("shows recruiter-only fields to people who hire for a verified company", async () => {
+    await call("PATCH", "/v1/me/profile", OWNER, { openToWork: true });
+    const seen = async () => (await call("GET", `/v1/profiles/${handle}`, STRANGER)).json().openToWork;
+    const [company] = await db.insert(schema.companies).values({ slug: "hiring-co", name: "Hiring Co" }).returning();
+    await db.insert(schema.companyStaff).values({ companyId: company!.id, userId: STRANGER, role: "recruiter" });
+    expect(await seen()).toBeNull();
+    await db.update(schema.companies).set({ verification: "verified" });
+    expect(await seen()).toBe(true);
+    await db.update(schema.companyStaff).set({ role: "editor" });
+    expect(await seen()).toBeNull();
+  });
+
+  it("suggests people who share a network first, never those blocked, followed or connected", async () => {
+    const [network] = await db.select().from(schema.communities).limit(1);
+    await db.insert(schema.communityMembers).values([FRIEND, STRANGER].map((userId) => ({ communityId: network!.id, userId })));
+    const names = async (who: string) =>
+      (await call("GET", "/v1/network/suggestions", who)).json().items.map((p: { name: string; sharedNetworks: number }) => [p.name, p.sharedNetworks]);
+    expect(await names(OWNER)).toEqual([["Person 2", 0]]);
+    expect((await names(FRIEND))[0]).toEqual(["Person 2", 1]);
+    const other = (await call("GET", "/v1/me", STRANGER)).json().profile.handle;
+    await call("PUT", `/v1/profiles/${other}/follow`, OWNER);
+    expect(await names(OWNER)).toEqual([]);
+    expect((await call("GET", "/v1/network/suggestions", null)).statusCode).toBe(401);
   });
 
   it("hides an online event's link until you say you are going", async () => {

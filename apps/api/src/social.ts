@@ -5,7 +5,8 @@ import { z } from "zod";
 import { and, desc, eq, lt, or, schema, sql, type Db } from "@relay/db";
 import { decodeCursor, encodeCursor, orderedPair } from "@relay/domain";
 import { notify } from "@relay/notify";
-import { PeopleList, RelationshipView } from "@relay/contracts";
+import { notBlocked } from "./posts.js";
+import { PeopleList, RelationshipView, SuggestionList } from "@relay/contracts";
 import { findByHandle, relationship } from "./members.js";
 
 const { blocks, connections, conversations, follows, messages, mutes, profiles } = schema;
@@ -118,6 +119,29 @@ export const socialRoutes: FastifyPluginAsyncZod<Opts> = async (app, { db, viewe
       .innerJoin(profiles, sql`${profiles.userId} = case when ${connections.userLow} = ${viewer} then ${connections.userHigh} else ${connections.userLow} end`)
       .where(and(eq(connections.state, "accepted"), or(eq(connections.userLow, viewer), eq(connections.userHigh, viewer))))
       .orderBy(profiles.displayName).limit(500);
+    return { items };
+  });
+
+  /** People to follow: those who share networks first, then those followed most. Nobody already followed, connected, muted or blocked. */
+  app.get("/v1/network/suggestions", { schema: { response: { 200: SuggestionList, ...errors } } }, async (req, reply) => {
+    const viewer = await viewerId(req);
+    if (!viewer) return reply.code(401).send({ error: "sign_in_required" });
+    const m = schema.communityMembers;
+    // Written with table names: in a one-table select, column references lose theirs, and both tables have a user_id.
+    const shared = sql<number>`(select count(*)::int from ${m} theirs join ${m} mine on mine.community_id = theirs.community_id
+      where theirs.user_id = profiles.user_id and mine.user_id = ${viewer})`;
+    const followers = sql`(select count(*) from ${follows} where ${follows.followeeId} = ${profiles.userId})`;
+    const items = await db.select({
+      ...person,
+      headline: sql<string | null>`case when ${profiles.headlineAudience} in ('everyone', 'members') then nullif(${profiles.headline}, '') end`,
+      sharedNetworks: shared,
+    }).from(profiles).where(and(
+      sql`${profiles.userId} <> ${viewer}`,
+      notBlocked(viewer, profiles.userId),
+      sql`not exists (select 1 from ${follows} where ${follows.followerId} = ${viewer} and ${follows.followeeId} = ${profiles.userId})`,
+      sql`not exists (select 1 from ${mutes} where ${mutes.muterId} = ${viewer} and ${mutes.mutedId} = ${profiles.userId})`,
+      sql`not exists (select 1 from ${connections} where ${connections.userLow} = least(${profiles.userId}, ${viewer}::uuid) and ${connections.userHigh} = greatest(${profiles.userId}, ${viewer}::uuid))`,
+    )).orderBy(desc(shared), desc(followers), desc(sql`${profiles.headline} is not null`), desc(profiles.createdAt)).limit(5);
     return { items };
   });
 

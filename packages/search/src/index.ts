@@ -1,7 +1,7 @@
 import { Client } from "@opensearch-project/opensearch";
 import { and, eq, schema, type Db } from "@relay/db";
 
-const { companies, jobs, posts, profiles, users } = schema;
+const { companies, experiences, jobs, posts, profiles, skills, users } = schema;
 
 export type Kind = "person" | "post" | "company" | "job";
 export interface SearchDoc { id: string; kind: Kind; title: string; text: string; ownerId: string | null; url: string }
@@ -21,7 +21,13 @@ export async function buildDoc(db: Db, kind: Kind, id: string): Promise<SearchDo
     case "person": {
       const [r] = await db.select({ p: profiles, state: users.state }).from(profiles).innerJoin(users, eq(users.id, profiles.userId)).where(eq(profiles.userId, id)).limit(1);
       if (!r || r.state === "suspended" || r.state === "deleted") return null;
-      const extra = [r.p.headlineAudience === "everyone" ? r.p.headline : null, r.p.locationAudience === "everyone" ? r.p.location : null];
+      const [listed, career] = await Promise.all([
+        db.select({ name: skills.name }).from(skills).where(eq(skills.userId, id)),
+        db.select({ title: experiences.title, organization: experiences.organization }).from(experiences)
+          .where(and(eq(experiences.userId, id), eq(experiences.audience, "everyone"))),
+      ]);
+      const extra = [r.p.headlineAudience === "everyone" ? r.p.headline : null, r.p.locationAudience === "everyone" ? r.p.location : null,
+        ...listed.map((s) => s.name), ...career.map((e) => `${e.title}, ${e.organization}`)];
       return { id, kind, title: r.p.displayName, text: extra.filter(Boolean).join(" · "), ownerId: id, url: `/in/${r.p.handle}` };
     }
     case "post": {
@@ -44,6 +50,19 @@ export async function sync(db: Db, index: SearchIndex, kind: Kind, id: string) {
   const doc = await buildDoc(db, kind, id);
   if (doc) await index.upsert(doc);
   else await index.remove(kind, id);
+}
+
+/** Full repair pass: every record is re-read, so anything no longer public is removed. */
+export async function reindexAll(db: Db, index: SearchIndex) {
+  const sources = await Promise.all([
+    db.select({ id: profiles.userId }).from(profiles).then((rows) => ["person", rows] as const),
+    db.select({ id: posts.id }).from(posts).then((rows) => ["post", rows] as const),
+    db.select({ id: companies.id }).from(companies).then((rows) => ["company", rows] as const),
+    db.select({ id: jobs.id }).from(jobs).then((rows) => ["job", rows] as const),
+  ]);
+  let synced = 0;
+  for (const [kind, rows] of sources) for (const { id } of rows) { await sync(db, index, kind, id); synced++; }
+  return synced;
 }
 
 /** In-process index for tests and local development without OpenSearch. */

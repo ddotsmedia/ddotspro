@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ActionButton } from "../../../components/forms";
 import { ConnectionButtons, Person } from "../../../components/people";
+import { Suggestions } from "../../../components/suggestions";
 import { apiGet } from "../../../lib/api";
 import { open, type PageProps } from "../../../lib/page";
 
@@ -58,6 +59,7 @@ export default async function Connections(props: PageProps) {
           ))}
         </ul>
       </section>
+      <Suggestions t={t} home={home} />
       {!!blocked?.items.length && (
         <section className="card">
           <h2 className="text-xl">{t.blocked}</h2>

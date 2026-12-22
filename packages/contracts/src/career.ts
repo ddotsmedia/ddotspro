@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Audience } from "./audience.js";
 
 export const AddSkillBody = z.object({ name: z.string().trim().min(1).max(60) });
 
@@ -9,6 +10,34 @@ export const SkillView = z.object({
   endorsedByMe: z.boolean(),
 });
 export type SkillView = z.infer<typeof SkillView>;
+
+/** A calendar month, such as 2024-05. */
+const Month = z.string().regex(/^(19|20)\d{2}-(0[1-9]|1[0-2])$/);
+
+export const ExperienceBody = z.object({
+  kind: z.enum(["work", "education"]),
+  title: z.string().trim().min(1).max(120),
+  organization: z.string().trim().min(1).max(120),
+  startMonth: Month,
+  /** Left out while it is current. */
+  endMonth: Month.optional(),
+  description: z.string().trim().max(2_000).optional(),
+  audience: Audience.default("everyone"),
+});
+export type ExperienceBody = z.infer<typeof ExperienceBody>;
+
+export const ExperienceView = z.object({
+  id: z.uuid(),
+  kind: z.enum(["work", "education"]),
+  title: z.string(),
+  organization: z.string(),
+  startMonth: z.string(),
+  endMonth: z.string().nullable(),
+  description: z.string().nullable(),
+  /** Only the owner learns who else can see an entry. */
+  audience: Audience.nullable(),
+});
+export type ExperienceView = z.infer<typeof ExperienceView>;
 
 export const CreateEventBody = z.object({
   title: z.string().trim().min(3).max(120),

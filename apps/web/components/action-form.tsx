@@ -13,11 +13,11 @@ const SAMPLE_MAX_BYTES = 10 * 1024 * 1024;
 type FieldSpec = {
   name: string;
   label: string;
-  kind?: "line" | "long" | "number" | "check" | "choice" | "yes-no" | "datetime";
+  kind?: "line" | "long" | "number" | "check" | "choice" | "yes-no" | "datetime" | "month" | "current-password" | "new-password";
   /** For a choice: value and text of each option. */
   options?: Record<string, string>;
   hint?: string;
-  value?: string;
+  value?: string | undefined;
   min?: number;
   max?: number;
   optional?: boolean;
@@ -27,7 +27,7 @@ type Props = {
   t: Dictionary;
   fields: FieldSpec[];
   action: string;
-  method: "POST" | "PATCH";
+  method: "POST" | "PUT" | "PATCH";
   path: string;
   /** Sent along with the fields. */
   body?: Record<string, unknown>;
@@ -37,7 +37,10 @@ type Props = {
 
 const read = (data: FormData, { name, kind }: FieldSpec) => {
   if (kind === "check") return data.has(name);
-  const value = text(data, name).trim();
+  const typed = text(data, name);
+  // A password is sent exactly as typed.
+  if (kind?.endsWith("password")) return typed;
+  const value = typed.trim();
   if (kind === "yes-no") return value === "yes";
   if (value === "") return undefined;
   // A datetime-local value is in the visitor's own time zone; the API gets the exact instant.
@@ -89,6 +92,13 @@ export function ActionForm({ t, fields, action, method, path, body, done, primar
                 return <textarea {...same} dir="auto" rows={3} minLength={f.min} maxLength={f.max} />;
               if (f.kind === "number") return <input {...same} type="number" min={f.min} max={f.max} />;
               if (f.kind === "datetime") return <input {...same} type="datetime-local" />;
+              // Browsers without a month picker show a text box, which takes the same form.
+              if (f.kind === "month")
+                return <input {...same} type="month" placeholder={t.monthExample} pattern="(19|20)\d{2}-(0[1-9]|1[0-2])" />;
+              if (f.kind === "current-password" || f.kind === "new-password")
+                return (
+                  <input {...same} type="password" dir="ltr" autoComplete={f.kind} minLength={f.min} maxLength={f.max} />
+                );
               return <input {...same} dir="auto" minLength={f.min} maxLength={f.max} />;
             }}
           </Field>

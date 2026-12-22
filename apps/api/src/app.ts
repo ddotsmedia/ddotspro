@@ -31,7 +31,18 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv(), files: F
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
-  const auth = createAuth(db);
+  /** Private and removed records must leave search at once; the worker's reindex repairs a failure. */
+  const reindex = (kind: Kind, id: string) =>
+    sync(db, search, kind, id).catch((err: unknown) => app.log.warn({ err, kind, id }, "search sync failed"));
+  // A new member can be found at once, not only after their first edit.
+  const auth = createAuth(db, async (userId) => {
+    try {
+      await ownProfile(db, userId);
+      await reindex("person", userId);
+    } catch (err) {
+      app.log.warn({ err }, "new profile not ready");
+    }
+  });
   const viewerId = (req: Parameters<typeof sessionViewer>[1]) => sessionViewer(auth, req);
   mountAuth(app, auth);
   /** A suspended member can still sign in, read, and appeal, but changes nothing else. */
@@ -51,15 +62,11 @@ export function buildApp(db: Db, search: SearchIndex = searchFromEnv(), files: F
   // Real providers are added per launch country; the sandbox never runs in production.
   app.register(ageCheckRoutes, { db, viewerId, providers: process.env.NODE_ENV === "production" ? [] : [sandboxProvider()] });
   app.register(communityRoutes, { db, viewerId });
-  app.register(careerRoutes, { db, viewerId });
+  app.register(careerRoutes, { db, viewerId, reindexPerson: (id) => reindex("person", id) });
 
   app.get("/v1/health", async () => ({ ok: true }));
 
-  /** Private and removed records must leave search at once; the worker's reindex repairs a failure. */
-  const reindex = (kind: Kind, id: string) =>
-    sync(db, search, kind, id).catch((err: unknown) => app.log.warn({ err, kind, id }, "search sync failed"));
-
-  const noRelation: Relation = { isConnected: false, isBlocked: false, isFollowing: false };
+  const noRelation: Relation = { isConnected: false, isBlocked: false, isFollowing: false, isRecruiter: false };
 
   async function viewMe(userId: string) {
     const p = await ownProfile(db, userId);

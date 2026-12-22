@@ -30,8 +30,10 @@ export function JobFacts({ t, locale, job }: { t: Dictionary; locale: Locale; jo
   );
 }
 
-export function JobCards({ t, locale, jobs }: { t: Dictionary; locale: Locale; jobs: Job[] }) {
-  if (!jobs.length) return <p className="card text-muted">{t.noJobs}</p>;
+type Cards = { t: Dictionary; locale: Locale; jobs: Job[]; empty?: string };
+
+export function JobCards({ t, locale, jobs, empty = t.noJobs }: Cards) {
+  if (!jobs.length) return <p className="card text-muted">{empty}</p>;
   return jobs.map((job) => (
     <article key={job.id} className="card">
       <div className="flex items-start justify-between gap-3">

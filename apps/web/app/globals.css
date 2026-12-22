@@ -41,7 +41,12 @@
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand;
   }
-  button {
+  html {
+    /* Keeps focused items clear of the phone tab bar. */
+    @apply max-lg:scroll-pb-20;
+  }
+  button,
+  summary {
     cursor: pointer;
   }
 }
@@ -52,6 +57,20 @@
   }
   .btn {
     @apply inline-flex min-h-11 items-center justify-center rounded-xl border border-control px-4 text-sm font-semibold disabled:opacity-60;
+  }
+  /* An action inside a card that should not compete with real buttons. */
+  .text-btn {
+    @apply inline-flex min-h-11 items-center text-sm font-semibold;
+  }
+  .menu-item {
+    @apply flex min-h-11 w-full items-center rounded-lg px-3 text-start text-sm font-semibold hover:bg-sunken;
+  }
+  /* Pages read best in one column. A page that has a side column asks for the full width. */
+  .page > * {
+    @apply mx-auto w-full max-w-3xl;
+  }
+  .page > .wide {
+    @apply max-w-none;
   }
   .btn-primary {
     @apply border-brand bg-brand text-on-brand;

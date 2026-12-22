@@ -1,8 +1,7 @@
 import { z } from "zod";
+import { Audience } from "./audience.js";
 import { CommunitySlug } from "./community.js";
 
-export const Audience = z.enum(["everyone", "members", "connections", "recruiters", "only_me"]);
-export type Audience = z.infer<typeof Audience>;
 export const PostKind = z.enum(["post", "question", "article", "work_sample", "job"]);
 
 export const Handle = z.string().regex(/^[a-z0-9][a-z0-9-]{2,39}$/, "3 to 40 lowercase letters, digits or dashes")
@@ -61,6 +60,7 @@ export const PublicProfile = z.object({
   isFollowing: z.boolean(),
 });
 export type PublicProfile = z.infer<typeof PublicProfile>;
+export * from "./audience.js";
 export * from "./work.js";
 export * from "./community.js";
 export * from "./hiring.js";

@@ -6,7 +6,7 @@ const signIn = async (page: Page, email = "leila@example.com") => {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill("relay-demo-only");
   await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Your account" })).toBeVisible();
 };
 
 const join = async (page: Page, name: string) => {
@@ -80,6 +80,76 @@ test("a new member joins, follows someone and sees their posts", async ({ page }
   await expect(page.getByRole("button", { name: "Unfollow" })).toBeVisible();
   await page.goto("/en");
   await expect(page.getByRole("link", { name: /reconcile a refund/ })).toBeVisible();
+});
+
+test("a member adds, hides and removes a job on their profile", async ({ page, browser }) => {
+  await join(page, "Test Career");
+  await page.getByRole("link", { name: "Me", exact: true }).click();
+  const work = page.locator("section").filter({ has: page.getByRole("heading", { name: "Experience", exact: true }) });
+  await page.getByText("Add experience").click();
+  await work.getByLabel("Job title").fill("Site engineer");
+  await work.getByLabel("Company or organisation").fill("Bridge Works");
+  await work.getByLabel("Start month").fill("2021-04");
+  await work.getByLabel("End month (optional)").fill("2020-01");
+  await work.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("The end month must not be before the start month.")).toBeVisible();
+  await work.getByLabel("End month (optional)").fill("");
+  await work.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Site engineer" })).toBeVisible();
+  await expect(page.getByText("Apr 2021 – Present")).toBeVisible();
+  await expectAccessible(page);
+
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(page.url());
+  await expect(guest.getByRole("heading", { name: "Site engineer" })).toBeVisible();
+  await page.getByText("Edit Site engineer").click();
+  await work.getByLabel("Who can see it?").first().selectOption("only_me");
+  await work.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Who can see: Only me")).toBeVisible();
+  await guest.reload();
+  await expect(guest.getByRole("heading", { name: "Site engineer" })).toHaveCount(0);
+  await guest.context().close();
+
+  page.on("dialog", (d) => d.accept());
+  await work.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("heading", { name: "Site engineer" })).toHaveCount(0);
+});
+
+test("a member changes their password from the account menu", async ({ page }) => {
+  await join(page, "Test Settings");
+  const menu = page.getByRole("button", { name: "Your account" });
+  await menu.click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await expect(page.getByRole("link", { name: "Settings" })).toBeHidden();
+  await menu.click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByLabel("Current password").fill("not-my-password");
+  await page.getByLabel("New password").fill("another-long-password");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByText("The current password is not right.")).toBeVisible();
+  await page.getByLabel("Current password").fill("a-long-test-password");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByText("Your password was changed.")).toBeVisible();
+  await page.reload();
+  await menu.click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+});
+
+test("people and jobs can be found without an account", async ({ page }) => {
+  await page.goto("/en/search?q=reconciliation");
+  await expect(page.getByRole("link", { name: "Leila Nasser" })).toBeVisible();
+  await page.goto("/en/jobs");
+  await page.getByLabel("Job, skill or company").fill("accountant harbour");
+  await page.getByLabel("Workplace").selectOption("hybrid");
+  await page.getByRole("search").getByRole("button", { name: "Search" }).click();
+  await expect(page.getByRole("link", { name: "Junior accountant" })).toBeVisible();
+  await page.getByLabel("Workplace").selectOption("remote");
+  await page.getByRole("search").getByRole("button", { name: "Search" }).click();
+  await expect(page.getByText("No open jobs match.")).toBeVisible();
+  await page.getByRole("link", { name: "Clear filters" }).click();
+  await expect(page.getByRole("link", { name: "Junior accountant" })).toBeVisible();
 });
 
 test("a question gets a reply, and the asker selects it", async ({ page, browser }) => {
@@ -356,6 +426,10 @@ for (const scheme of ["light", "dark"] as const) {
       "/ar?tab=all",
       "/en/me/edit",
       "/ar/me/edit",
+      "/en/me/settings",
+      "/ar/me/settings",
+      "/en/events",
+      "/ar/events",
       "/en/messages",
       "/ar/messages",
       "/ar/messages/new?to=noor-aziz",
