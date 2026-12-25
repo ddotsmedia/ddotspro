@@ -13,14 +13,14 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { audience } from "./schema-audience.js";
 import { communities } from "./schema-community.js";
 
 /** Milliseconds, the precision of a JavaScript Date, so a feed cursor matches its row exactly. */
 const createdAt = () => timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow();
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 
-/** Who may see a profile field or a post. */
-export const audience = pgEnum("audience", ["everyone", "members", "connections", "recruiters", "only_me"]);
+export { audience };
 export const accountState = pgEnum("account_state", ["pending", "active", "suspended", "deleted"]);
 export const postKind = pgEnum("post_kind", ["post", "question", "article", "work_sample", "job"]);
 export const postState = pgEnum("post_state", ["published", "hidden", "removed"]);

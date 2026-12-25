@@ -11,7 +11,8 @@ const remember = (name: string, value: string) => {
   document.cookie = `${name}=${value}; path=/; max-age=${YEAR}; samesite=lax`;
 };
 
-export function NavLink({ href, children }: { href: string; children: ReactNode }) {
+/** A tab: an icon over its name in the phone's bottom bar, an underlined name in the desktop header. */
+export function NavLink({ href, icon, children }: { href: string; icon: ReactNode; children: ReactNode }) {
   const path = usePathname();
   // The home link is a prefix of every page, so only an exact match counts for it.
   const current = path === href || (href.split("/").length > 2 && path.startsWith(`${href}/`));
@@ -19,11 +20,25 @@ export function NavLink({ href, children }: { href: string; children: ReactNode 
     <Link
       href={href}
       aria-current={current ? "page" : undefined}
-      className={`flex min-h-12 items-center border-b-3 px-2 text-sm font-semibold ${
-        current ? "border-brand text-brand" : "border-transparent text-muted"
+      className={`flex min-w-0 flex-col items-center justify-center max-lg:flex-1 gap-0.5 border-transparent px-1 text-xs font-semibold max-lg:min-h-14 max-lg:border-t-3 lg:min-h-16 lg:border-y-3 lg:px-2 lg:text-sm ${
+        current ? "text-brand max-lg:border-t-brand lg:border-b-brand" : "text-muted hover:text-ink"
       }`}
     >
-      {children}
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="lg:hidden"
+      >
+        {icon}
+      </svg>
+      <span className="max-w-full truncate">{children}</span>
     </Link>
   );
 }
@@ -45,7 +60,7 @@ export function LanguageLink({ locale, label }: { locale: Locale; label: string 
   );
 }
 
-export function ThemeToggle({ label }: { label: string }) {
+export function ThemeToggle({ label, inMenu }: { label: string; inMenu?: boolean }) {
   const toggle = () => {
     const root = document.documentElement;
     const isDark = root.dataset.theme
@@ -54,6 +69,13 @@ export function ThemeToggle({ label }: { label: string }) {
     root.dataset.theme = isDark ? "light" : "dark";
     remember("relay_theme", root.dataset.theme);
   };
+  if (inMenu) {
+    return (
+      <button type="button" onClick={toggle} className="menu-item">
+        {label}
+      </button>
+    );
+  }
   return (
     <button type="button" onClick={toggle} aria-label={label} className="grid size-11 place-items-center rounded-xl">
       <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -69,7 +91,7 @@ export function SignOut({ label, home }: { label: string; home: string }) {
   return (
     <button
       type="button"
-      className="btn"
+      className="menu-item"
       onClick={async () => {
         if (await send("POST", "/auth/sign-out", {})) return;
         router.push(home);

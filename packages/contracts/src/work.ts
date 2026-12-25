@@ -56,7 +56,14 @@ export const JobView = z.object({
   publishedAt: z.string().nullable(),
 });
 
-export const JobsQuery = z.object({ cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(50).default(20) });
+export const JobsQuery = z.object({
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  /** Words that must all appear in the title, the description or the company's name. */
+  q: z.string().trim().max(100).optional(),
+  location: z.string().trim().max(80).optional(),
+  mode: z.enum(["onsite", "hybrid", "remote"]).optional(),
+});
 export const JobsPage = z.object({ items: z.array(JobView), nextCursor: z.string().nullable() });
 export const ApplyBody = z.object({ note: z.string().trim().max(2_000).optional() });
 export const ReportBody = z.object({ reason: z.enum(["scam", "fake_company", "asks_for_payment", "misleading_pay", "other"]) });

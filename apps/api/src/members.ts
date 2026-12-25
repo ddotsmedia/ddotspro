@@ -1,20 +1,22 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, ne, or, schema, sql, type Db } from "@relay/db";
+import { and, eq, inArray, ne, or, schema, sql, type Db } from "@relay/db";
 import { canSee, orderedPair, type Relationship } from "@relay/domain";
 import type { PublicProfile } from "@relay/contracts";
 
-const { blocks, connections, follows, profiles, users } = schema;
+const { blocks, companies, companyStaff, connections, follows, profiles, users } = schema;
 
 export type ProfileRow = typeof profiles.$inferSelect;
 export interface Relation extends Relationship {
   isFollowing: boolean;
+  /** The viewer hires for a verified company, which is what "recruiters" means as an audience. */
+  isRecruiter: boolean;
 }
 
 /** How the viewer stands to another member. Guests and the member themselves have no relation. */
 export async function relationship(db: Db, viewer: string | null, other: string): Promise<Relation> {
-  if (!viewer || viewer === other) return { isConnected: false, isBlocked: false, isFollowing: false };
+  if (!viewer || viewer === other) return { isConnected: false, isBlocked: false, isFollowing: false, isRecruiter: false };
   const [low, high] = orderedPair(viewer, other);
-  const [[blocked], [connected], [following]] = await Promise.all([
+  const [[blocked], [connected], [following], [hires]] = await Promise.all([
     db.select({ x: sql`1` }).from(blocks).where(or(
       and(eq(blocks.blockerId, viewer), eq(blocks.blockedId, other)),
       and(eq(blocks.blockerId, other), eq(blocks.blockedId, viewer)),
@@ -25,13 +27,16 @@ export async function relationship(db: Db, viewer: string | null, other: string)
     db.select({ x: sql`1` }).from(follows).where(
       and(eq(follows.followerId, viewer), eq(follows.followeeId, other)),
     ).limit(1),
+    db.select({ x: sql`1` }).from(companyStaff).innerJoin(companies, eq(companies.id, companyStaff.companyId)).where(and(
+      eq(companyStaff.userId, viewer), inArray(companyStaff.role, ["owner", "admin", "recruiter"]), eq(companies.verification, "verified"),
+    )).limit(1),
   ]);
-  return { isConnected: Boolean(connected), isBlocked: Boolean(blocked), isFollowing: Boolean(following) };
+  return { isConnected: Boolean(connected), isBlocked: Boolean(blocked), isFollowing: Boolean(following), isRecruiter: Boolean(hires) };
 }
 
 /** A profile as one viewer sees it. A field they may not see is null, the same as an empty one. */
 export function profileFor(p: ProfileRow, viewer: string | null, rel: Relation): PublicProfile {
-  const v = { userId: viewer };
+  const v = { userId: viewer, isRecruiter: rel.isRecruiter };
   return {
     userId: p.userId,
     handle: p.handle,

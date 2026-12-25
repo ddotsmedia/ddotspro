@@ -148,7 +148,9 @@ export function Composer({ t, community }: T & { community?: string }) {
 
   return (
     <details className="card">
-      <summary className="cursor-pointer font-display text-lg font-bold">{t.composeTitle}</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center rounded-xl border border-control px-4 font-semibold text-muted">
+        {t.composeTitle}
+      </summary>
       <form
         method="post"
         onSubmit={submit(work)}
@@ -306,6 +308,7 @@ export function ProfileForm({ t, me, home }: T & { me: Me; home: string }) {
         <Check name="openToWork" label={t.openToWork} defaultChecked={profile.openToWork ?? false} />
         {audience("openToWork", t.openToWork)}
       </div>
+      <p className="text-sm text-muted">{t.recruitersNote}</p>
       <p className="text-sm text-muted">{t.privateNote}</p>
       <button type="submit" className="btn btn-primary" disabled={busy}>
         {t.save}
@@ -327,9 +330,11 @@ export function ActionButton(props: {
   /** Where to go once it worked. */
   after?: string | undefined;
   pressed?: boolean;
+  /** What the button acts on, for screen readers when many buttons share a label. */
+  describe?: string;
   className?: string;
 }) {
-  const { t, label, method, path, body, question, after, pressed, className = "btn" } = props;
+  const { t, label, describe, method, path, body, question, after, pressed, className = "btn" } = props;
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -352,8 +357,9 @@ export function ActionButton(props: {
         }}
       >
         {label}
+        {describe && <span className="sr-only"> {describe}</span>}
       </button>
-      <span role="status" className="text-sm text-danger">
+      <span role="status" className="text-sm text-danger empty:absolute">
         {error}
       </span>
     </>

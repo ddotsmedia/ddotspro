@@ -5,7 +5,8 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { fromNodeHeaders } from "better-auth/node";
 import { schema, type Db } from "@relay/db";
 
-export function createAuth(db: Db) {
+/** `joined` runs once for each new account; a failure there never undoes the sign-up. */
+export function createAuth(db: Db, joined: (userId: string) => Promise<void> = async () => {}) {
   return betterAuth({
     basePath: "/v1/auth",
     baseURL: process.env.AUTH_URL ?? "http://localhost:4000",
@@ -25,6 +26,7 @@ export function createAuth(db: Db) {
               throw new APIError("BAD_REQUEST", { code: "ADULTS_ONLY", message: "Relay is for people aged 18 and over" });
             }
           },
+          after: (user) => joined(user.id),
         },
       },
     },

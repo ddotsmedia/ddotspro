@@ -2,6 +2,7 @@ import type { FeedPage, PublicProfile } from "@relay/contracts";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Experience } from "../../../../components/experience";
 import { PersonActions } from "../../../../components/people";
 import { Avatar, PostList } from "../../../../components/posts";
 import { Skills } from "../../../../components/skills";
@@ -58,7 +59,11 @@ export default async function Profile(props: Props) {
           <h1 className="text-3xl">
             <bdi>{profile.displayName}</bdi>
           </h1>
-          {profile.headline && <p dir="auto">{profile.headline}</p>}
+          {profile.headline && (
+            <p className="break-words">
+              <bdi>{profile.headline}</bdi>
+            </p>
+          )}
           {profile.location && (
             <p className="text-sm text-muted">
               <bdi>{profile.location}</bdi>
@@ -74,23 +79,6 @@ export default async function Profile(props: Props) {
             <Link href={`${home}/me/edit`} className="btn btn-primary">
               {t.editProfile}
             </Link>
-            <Link href={`${home}/saved`} className="btn">
-              {t.savedItems}
-            </Link>
-            <Link href={`${home}/me/applications`} className="btn">
-              {t.myApplications}
-            </Link>
-            <Link href={`${home}/me/work-samples`} className="btn">
-              {t.workSamples}
-            </Link>
-            <Link href={`${home}/me/companies`} className="btn">
-              {t.myCompanies}
-            </Link>
-            {me?.isModerator && (
-              <Link href={`${home}/moderation`} className="btn">
-                {t.moderation}
-              </Link>
-            )}
           </div>
         )}
         {me && !asGuest && !profile.isMe && <PersonActions t={t} home={home} profile={profile} />}
@@ -103,6 +91,7 @@ export default async function Profile(props: Props) {
           </p>
         </section>
       )}
+      <Experience t={t} locale={locale} handle={handle} isMe={profile.isMe} asGuest={asGuest} />
       {!asGuest && <Skills t={t} handle={handle} isMe={profile.isMe} signedIn={Boolean(me)} />}
       <section className="flex flex-col gap-4">
         <h2 className="text-xl">{t.posts}</h2>

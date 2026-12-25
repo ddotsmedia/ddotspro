@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, index, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { audience } from "./schema-audience.js";
 import { users } from "./schema.js";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow();
@@ -28,6 +29,31 @@ export const endorsements = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.skillId, t.endorserId] })],
+);
+
+export const experienceKind = pgEnum("experience_kind", ["work", "education"]);
+
+/** One job or course on a member's profile, with its own audience. Months are "YYYY-MM"; no end means it is current. */
+export const experiences = pgTable(
+  "experiences",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: experienceKind("kind").notNull(),
+    title: text("title").notNull(),
+    organization: text("organization").notNull(),
+    startMonth: text("start_month").notNull(),
+    endMonth: text("end_month"),
+    description: text("description"),
+    audience: audience("audience").notNull().default("everyone"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("experiences_user_idx").on(t.userId, t.kind, t.startMonth.desc()),
+    check("experiences_start_format", sql`${t.startMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+    check("experiences_end_format", sql`${t.endMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+    check("experiences_order", sql`${t.endMonth} >= ${t.startMonth}`),
+  ],
 );
 
 /** A professional event: a meetup, webinar or conference session, online or in person. */

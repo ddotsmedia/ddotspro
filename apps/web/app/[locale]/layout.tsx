@@ -4,9 +4,20 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import "../globals.css";
+import { AccountMenu } from "../../components/account-menu";
+import { Avatar } from "../../components/posts";
 import { LanguageLink, NavLink, SignOut, ThemeToggle } from "../../components/shell";
 import { getMe, getNotifications } from "../../lib/api";
 import { dirOf, getDictionary, isLocale } from "../../lib/i18n";
+
+const ICONS = {
+  home: <path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z" />,
+  networks: <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5a6.5 6.5 0 0 1 3.5 5.5" />,
+  jobs: <path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />,
+  events: <path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V7M15.5 3.5V7" />,
+  messages: <path d="M4 5h16v11h-8l-4.5 4v-4H4z" />,
+  me: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0" />,
+};
 
 type Props = { params: Promise<{ locale: string }> };
 
@@ -28,6 +39,17 @@ export default async function Layout({ children, params }: Props & { children: R
   const unread = news?.unread ?? 0;
   const theme = jar.get("relay_theme")?.value;
   const home = `/${locale}`;
+  const account = me && [
+    [`/in/${me.profile.handle}`, t.viewProfile],
+    ["/connections", t.myConnections],
+    ["/events", t.events],
+    ["/saved", t.savedItems],
+    ["/me/applications", t.myApplications],
+    ["/me/work-samples", t.workSamples],
+    ["/me/companies", t.myCompanies],
+    ...(me.isModerator ? [["/moderation", t.moderation]] : []),
+    ["/me/settings", t.settings],
+  ];
 
   return (
     <html
@@ -41,7 +63,7 @@ export default async function Layout({ children, params }: Props & { children: R
           {t.skip}
         </a>
         <header className="border-b border-line bg-surface">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 px-4">
+          <div className="mx-auto flex max-w-5xl items-center gap-x-2 px-4 sm:gap-x-5">
             <Link href={home} className="flex min-h-14 items-center gap-2">
               <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
                 <rect width="30" height="30" rx="8" fill="#102C36" />
@@ -54,9 +76,9 @@ export default async function Layout({ children, params }: Props & { children: R
                   strokeLinejoin="round"
                 />
               </svg>
-              <span className="font-display text-xl font-bold tracking-tight">Relay</span>
+              <span className="font-display text-xl font-bold tracking-tight max-[380px]:sr-only">Relay</span>
             </Link>
-            <div className="ms-auto flex flex-wrap items-center gap-2 py-1 sm:order-last">
+            <div className="order-last ms-auto flex items-center sm:gap-1">
               {me && (
                 <Link
                   href={`${home}/notifications`}
@@ -81,28 +103,67 @@ export default async function Layout({ children, params }: Props & { children: R
                 </svg>
               </Link>
               <LanguageLink locale={locale} label={t.language} />
-              <ThemeToggle label={t.theme} />
               {me ? (
-                <SignOut label={t.signOut} home={home} />
+                <AccountMenu label={t.yourAccount} face={<Avatar name={me.profile.displayName} />}>
+                  <p className="border-b border-line px-3 pt-1 pb-2 text-sm break-words">
+                    <bdi className="font-semibold">{me.profile.displayName}</bdi>
+                  </p>
+                  <ul className="py-1">
+                    {account?.map(([path, label]) => (
+                      <li key={path}>
+                        <Link href={`${home}${path}`} className="menu-item">
+                          {label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="border-t border-line pt-1">
+                    <ThemeToggle label={t.theme} inMenu />
+                    <SignOut label={t.signOut} home={home} />
+                  </div>
+                </AccountMenu>
               ) : (
-                <Link href={`${home}/sign-in`} className="btn">
-                  {t.signIn}
-                </Link>
+                <>
+                  <ThemeToggle label={t.theme} />
+                  <Link href={`${home}/sign-in`} className="btn shrink-0">
+                    {t.signIn}
+                  </Link>
+                </>
               )}
             </div>
-            {me && (
-              <nav aria-label={t.mainNav} className="-mx-2 flex flex-wrap max-sm:w-full">
-                <NavLink href={home}>{t.home}</NavLink>
-                <NavLink href={`${home}/networks`}>{t.networks}</NavLink>
-                <NavLink href={`${home}/jobs`}>{t.jobs}</NavLink>
-                <NavLink href={`${home}/events`}>{t.events}</NavLink>
-                <NavLink href={`${home}/messages`}>{t.messages}</NavLink>
-                <NavLink href={`${home}/in/${me.profile.handle}`}>{t.me}</NavLink>
-              </nav>
-            )}
+            <nav
+              aria-label={t.mainNav}
+              className="flex max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-line max-lg:bg-surface max-lg:px-1 max-lg:pb-[env(safe-area-inset-bottom)]"
+            >
+              <NavLink href={home} icon={ICONS.home}>
+                {t.home}
+              </NavLink>
+              <NavLink href={`${home}/networks`} icon={ICONS.networks}>
+                {t.networks}
+              </NavLink>
+              <NavLink href={`${home}/jobs`} icon={ICONS.jobs}>
+                {t.jobs}
+              </NavLink>
+              {/* Six tabs do not fit a phone, so members find events in their account menu there. */}
+              <div className={me ? "max-lg:hidden" : "contents"}>
+                <NavLink href={`${home}/events`} icon={ICONS.events}>
+                  {t.events}
+                </NavLink>
+              </div>
+              {me && (
+                <>
+                  <NavLink href={`${home}/messages`} icon={ICONS.messages}>
+                    {t.messages}
+                  </NavLink>
+                  <NavLink href={`${home}/in/${me.profile.handle}`} icon={ICONS.me}>
+                    {t.me}
+                  </NavLink>
+                </>
+              )}
+            </nav>
           </div>
         </header>
-        <main id="content" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-6 outline-none">
+        <main id="content" tabIndex={-1} className="page mx-auto max-w-5xl px-4 py-6 outline-none max-lg:pb-24">
           {children}
         </main>
       </body>

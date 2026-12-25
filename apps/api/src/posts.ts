@@ -51,13 +51,13 @@ export async function readablePost(db: Db, id: string, viewer: string | null): P
 }
 
 /** Query condition: leaves out suspended people, and those on either side of a block with this viewer. */
-export const notBlocked = (viewer: string | null, column: typeof posts.authorId | typeof schema.replies.authorId) =>
+export const notBlocked = (viewer: string | null, column: typeof posts.authorId | typeof schema.replies.authorId | typeof profiles.userId) =>
   viewer
     ? sql`${isActive(column)} and not exists (select 1 from ${blocks} where (${blocks.blockerId} = ${viewer} and ${blocks.blockedId} = ${column})
         or (${blocks.blockedId} = ${viewer} and ${blocks.blockerId} = ${column}))`
     : isActive(column);
 
-const isActive = (column: typeof posts.authorId | typeof schema.replies.authorId) =>
+const isActive = (column: typeof posts.authorId | typeof schema.replies.authorId | typeof profiles.userId) =>
   sql`not exists (select 1 from ${schema.users} where ${schema.users.id} = ${column} and ${schema.users.state} = 'suspended')`;
 
 /** Query condition: leaves out people this viewer has muted. */

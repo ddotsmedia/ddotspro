@@ -30,7 +30,7 @@ export function Avatar({ name, large }: { name: string; large?: boolean }) {
     <span
       aria-hidden="true"
       className={`grid shrink-0 place-items-center rounded-full bg-brand-soft font-bold text-brand ${
-        large ? "size-24 text-3xl" : "size-11 text-sm"
+        large ? "size-24 text-3xl max-sm:size-16 max-sm:text-xl" : "size-11 text-sm"
       }`}
     >
       {initials}
@@ -65,7 +65,7 @@ export async function PostCard({ t, locale, post, full }: Props & { post: PostVi
             </Link>
           </p>
         </div>
-        <span className="tag">{post.kind === "question" ? t.question : t.post}</span>
+        {post.kind === "question" && <span className="tag">{t.question}</span>}
       </div>
       {(post.title || full) && (
         <Heading dir="auto" className={post.title ? "mt-3 text-lg break-words" : "sr-only"}>

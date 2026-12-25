@@ -40,7 +40,7 @@ const people = [
   },
 ] as const;
 
-const { companies, companyStaff, follows, jobs, moderators, posts, profiles, users } = schema;
+const { companies, companyStaff, experiences, follows, jobs, moderators, posts, profiles, skills, users } = schema;
 const { db, pool } = createDb();
 const auth = createAuth(db);
 const ids: string[] = [];
@@ -59,6 +59,15 @@ for (const { name, email, profile, post } of people) {
 const [leila, noor, priya] = ids;
 const [already] = await db.select().from(follows).where(and(eq(follows.followerId, leila!), eq(follows.followeeId, noor!)));
 if (!already) await db.insert(follows).values({ followerId: leila!, followeeId: noor! });
+const [career] = await db.select().from(experiences).where(eq(experiences.userId, leila!)).limit(1);
+if (!career) {
+  await db.insert(experiences).values([
+    { userId: leila!, kind: "work", title: "Revenue operations accountant", organization: "Souk Online", startMonth: "2023-03", description: "Marketplace payouts, refunds and month-end close for four storefronts." },
+    { userId: leila!, kind: "work", title: "Accountant", organization: "Creek Trading", startMonth: "2019-09", endMonth: "2023-02" },
+    { userId: leila!, kind: "education", title: "Bachelor of Accounting", organization: "Gulf Business School", startMonth: "2015-09", endMonth: "2019-06" },
+  ]);
+  await db.insert(skills).values(["Reconciliation", "Month-end close"].map((name) => ({ userId: leila!, name }))).onConflictDoNothing();
+}
 // Leila also checks reports, first jobs and companies.
 await db.insert(moderators).values({ userId: leila!, scope: "global" }).onConflictDoNothing();
 const [company] = await db.insert(companies).values({
